@@ -19,6 +19,7 @@ include_patterns = [
     "stat_description.md",
     "statview_description.md",
     "statgui_description.md",
+    "stat_gpu_debugging.md",
     "stat_preference_files.md",
     "dysectapi_overview.md",
     "stat_at_scale.md",

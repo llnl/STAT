@@ -106,7 +106,13 @@
 :   Run the specified DySectAPI in batch mode. Session stops after *secs* seconds or detach action.
 
 -G, --gdb
-:   Use (cuda-)gdb to drive the daemons. If you are using cuda-gdb and want stack traces from cuda threads, you must also explicitly specify -w.
+:   Use GDB or CUDA-GDB to drive the daemons.
+
+--gdb-path *path*
+:   Override `STAT_GDB` for this run. Specify the debugger executable on the compute nodes and use `-G`.
+
+-W, --with-device-threads
+:   Include CUDA device stacks when using CUDA-GDB.
 
 -Q, --cudaquick
-:   When using cuda-gdb as the BE, gather less comprehensive, but faster cuda traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.
+:   With CUDA-GDB and -W, gather faster CUDA traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.

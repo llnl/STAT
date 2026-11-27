@@ -81,7 +81,7 @@ except:
     HAVE_OPENMP_SUPPORT = False
 HAVE_GDB_SUPPORT = True
 try:
-    from STAT import STAT_SAMPLE_CUDA_QUICK
+    from STAT import STAT_SAMPLE_CUDA_QUICK, STAT_SAMPLE_DEVICE_THREADS
 except:
     HAVE_GDB_SUPPORT = False
 HAVE_DYSECT = True
@@ -292,6 +292,7 @@ class STATGUI(RunningJobPicker, STATDotWindow):
     """The STATGUI window adds STAT operations to the STATview window."""
 
     supports_cuda_quick = HAVE_GDB_SUPPORT
+    supports_device_threads = HAVE_GDB_SUPPORT
 
     ui2 = ''
     ui2 += '<ui>\n'
@@ -401,6 +402,7 @@ class STATGUI(RunningJobPicker, STATDotWindow):
                    'Retry Frequency (us)':             10,
                    'Max Threads Per Daemon':           512,
                    'With Threads':                     False,
+                   'With Device Threads':              False,
                    'With Children':                    False,
                    'PyStack Frames':                   'Python',
                    'With OpenMP':                      False,
@@ -514,6 +516,7 @@ class STATGUI(RunningJobPicker, STATDotWindow):
                 if args.gdb is True:
                     self.options['GDB BE'] = True
                     self.options['Use PyStack'] = False
+                self.options['With Device Threads'] = args.with_device_threads
                 if args.cudaquick is True:
                     self.options['With CUDA Quick'] = True
             if args.pystack is True:
@@ -1612,7 +1615,6 @@ host[1-10,12,15-20];otherhost[30]
         # misc options
         vbox = gtk.VBox()
         frame = gtk.Frame(label='Tool Paths')
-        frame.set_sensitive(not remote)
         vbox2 = gtk.VBox()
         self.pack_string_option(vbox2, 'Tool Daemon Path', attach_dialog)
         self.pack_string_option(vbox2, 'Filter Path', attach_dialog)
@@ -1625,6 +1627,11 @@ host[1-10,12,15-20];otherhost[30]
             self.pack_string_option(vbox2, 'PyStack Path', attach_dialog)
         else:
             vbox2.pack_start(gtk.Label('PyStack (not built)'), False, False, 0)
+        if remote:
+            # the remote server accepts a GDB override; the other paths are local-only.
+            for control in vbox2.get_children():
+                if control is not self.gdb_path_controls:
+                    control.set_sensitive(False)
         frame.add(vbox2)
         vbox.pack_start(frame, False, False, 5)
 
@@ -2099,6 +2106,8 @@ host[1-10,12,15-20];otherhost[30]
             sample_type += STAT_SAMPLE_COUNT_REP
         if self.options['With Threads']:
             sample_type += STAT_SAMPLE_THREADS
+        if self.options['With Device Threads'] and HAVE_GDB_SUPPORT:
+            sample_type += STAT_SAMPLE_DEVICE_THREADS
         if self.options['Use PyStack']:
             sample_type |= STAT_SAMPLE_PYSTACK
         if self.options['With Children']:
@@ -2944,8 +2953,9 @@ host[1-10,12,15-20];otherhost[30]
             self.options['With OpenMP'] = False
         if backend != 'pystack':
             self.options['With Children'] = False
-        # the GDB backend collects CUDA device traces only when thread sampling is enabled.
-        if backend != 'gdb' or not self.options['With Threads']:
+        if backend != 'gdb':
+            self.options['With Device Threads'] = False
+        if not self.options['With Device Threads']:
             self.options['With CUDA Quick'] = False
         if self.options['Sample Type'] not in self.valid_sample_types_for_backend():
             self.options['Sample Type'] = 'function and line'
@@ -2971,14 +2981,16 @@ host[1-10,12,15-20];otherhost[30]
         # enable each checkbox only when the current sampling mode supports it.
         enabled = {'With Threads': True, 'With Children': backend == 'pystack',
                    'Gather Python Traces': backend == 'dyninst', 'With OpenMP': backend == 'dyninst',
-                   'With CUDA Quick': backend == 'gdb' and self.options['With Threads']}
+                   'With Device Threads': backend == 'gdb',
+                   'With CUDA Quick': self.options['With Device Threads']}
         for option, button in self.stack_sample_controls.items():
             button.set_sensitive(enabled[option])
             button.set_active(self.options[option])
 
-        self.spinners['Max Threads Per Daemon'].set_sensitive(self.options['With Threads'])
+        self.spinners['Max Threads Per Daemon'].set_sensitive(
+            self.options['With Threads'] or self.options['With Device Threads'])
         for option in ('Num Retries', 'Retry Frequency (us)'):
-            self.spinners[option].set_sensitive(backend != 'gdb' or self.options['With Threads'])
+            self.spinners[option].set_sensitive(backend != 'gdb' or self.options['With Device Threads'])
 
     def on_sampling_backend_toggled(self, radio_button, backend):
         """Apply the selected backend to the sampling options, then refresh the dialog."""
@@ -3075,8 +3087,11 @@ host[1-10,12,15-20];otherhost[30]
         # Choose whether to sample threads and children.
         scope_frame = gtk.Frame(label='Process Scope')
         scope_box = gtk.VBox(spacing=3)
-        self.add_sampling_checkbox(scope_box, 'With Threads')
         self.add_sampling_checkbox(scope_box, 'With Children')
+        self.add_sampling_checkbox(scope_box, 'With Threads')
+        self.stack_sample_controls['With Threads'].set_label('With Host Threads')
+        if self.supports_device_threads:
+            self.add_sampling_checkbox(scope_box, 'With Device Threads')
         self.pack_spinbutton(scope_box, 'Max Threads Per Daemon')
         scope_frame.add(scope_box)
         vbox2.pack_start(scope_frame, False, False, 5)
@@ -3084,7 +3099,7 @@ host[1-10,12,15-20];otherhost[30]
         # Choose whether to sample OpenMP and with CUDA Quick option.
         if HAVE_OPENMP_SUPPORT:
             self.add_sampling_checkbox(vbox2, 'With OpenMP')
-        if self.supports_cuda_quick:
+        if self.supports_cuda_quick and self.supports_device_threads:
             self.add_sampling_checkbox(vbox2, 'With CUDA Quick')
         self.add_sampling_checkbox(vbox2, 'Gather Python Traces')
 
@@ -3139,8 +3154,12 @@ def STATGUI_main(args):
 
         window = STATRemoteGUI(args)
     else:
-        if (args.gdb or args.cudaquick) and not HAVE_GDB_SUPPORT:
+        if (args.gdb or args.cudaquick or args.with_device_threads) and not HAVE_GDB_SUPPORT:
             raise SystemExit('GDB support was not enabled in this STAT installation.')
+        if args.with_device_threads and not args.gdb:
+            raise SystemExit('--with-device-threads requires -G.')
+        if args.cudaquick and not args.with_device_threads:
+            raise SystemExit('--cudaquick requires --with-device-threads.')
         window = STATGUI(args)
     STATview.window = window
     window.connect('destroy', window.on_destroy)

@@ -57,6 +57,8 @@ enum StatSampleOptions_t {
     STAT_SAMPLE_PYSTACK = 0x400,       // Collect stacks with PyStack.
     STAT_SAMPLE_CHILDREN = 0x800,      // Include child processes in the sample.
     STAT_SAMPLE_PROCESS_RANKS = 0x2000, // Graph edges use discovered application rank IDs.
+    STAT_SAMPLE_DEVICE_THREADS = 0x4000, // Collect CUDA device stacks.
+    STAT_SAMPLE_THREAD_COUNTS = STAT_SAMPLE_THREADS | STAT_SAMPLE_DEVICE_THREADS, // Count threads in the graph if either flag is set.
     STAT_SAMPLE_UNKNOWN=0xff
 } ;
 

@@ -18,6 +18,7 @@ stat_dependencies
 stat_description
 statview_description
 statgui_description
+stat_gpu_debugging
 stat_preference_files
 dysectapi_overview
 stat_at_scale

@@ -96,6 +96,7 @@ enum StatSampleOptions_t {
 #endif
 #ifdef STAT_GDB_BE
     STAT_SAMPLE_CUDA_QUICK = 0x100,
+    STAT_SAMPLE_DEVICE_THREADS = 0x4000,
 #endif
     STAT_SAMPLE_PYSTACK = 0x400,
     STAT_SAMPLE_CHILDREN = 0x800,

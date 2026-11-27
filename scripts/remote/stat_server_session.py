@@ -115,6 +115,10 @@ except ImportError:
     STAT_SAMPLE_CUDA_QUICK = None
 else:
     SUPPORTED_BACKENDS += ("gdb",)
+try:
+    from STAT import STAT_SAMPLE_DEVICE_THREADS
+except ImportError:
+    STAT_SAMPLE_DEVICE_THREADS = None
 DEFAULT_BACKEND = "dyninst"
 
 # defaults for daemon and sampling options in remote requests.
@@ -261,14 +265,20 @@ class StatSession(object):
         if params.get("edge_type") == "count and representative":
             sample_type |= STAT_SAMPLE_COUNT_REP
 
-        with_threads = _bool(params, "with_threads", False)
+        with_device_threads = _bool(params, "with_device_threads")
+        if with_device_threads:
+            if self.backend != "gdb" or STAT_SAMPLE_DEVICE_THREADS is None:
+                raise StatRemoteError("invalid_params", "with_device_threads requires GDB device sampling support",
+                                      "sample")
+            sample_type |= STAT_SAMPLE_DEVICE_THREADS
 
         if _bool(params, "cuda_quick"):
-            if self.backend != "gdb" or not with_threads or STAT_SAMPLE_CUDA_QUICK is None:
-                raise StatRemoteError("invalid_params", "cuda_quick requires GDB with thread sampling", "sample")
+            if not with_device_threads or STAT_SAMPLE_CUDA_QUICK is None:
+                raise StatRemoteError("invalid_params", "cuda_quick requires GDB with device thread sampling",
+                                      "sample")
             sample_type |= STAT_SAMPLE_CUDA_QUICK
 
-        if with_threads:
+        if _bool(params, "with_threads"):
             sample_type |= STAT_SAMPLE_THREADS
         if _bool(params, "with_openmp", False) and STAT_SAMPLE_OPENMP is not None:
             sample_type |= STAT_SAMPLE_OPENMP

@@ -9,7 +9,7 @@ and then locally on laptop/desktop to attach to your application, collects stack
   GUI-enabled build, which installs the server and its Python bindings. The server runs without a display.
   Make the installation available on the compute nodes where STAT launches its daemons (shared filesustem).
   Dyninst is the default sampling backend. Use `--backend gdb` for CPU GDB sampling on a GDB-enabled server.
-  For faster CUDA device traces, configure the server to use `cuda-gdb` (`STAT_GDB`) and add `--with-threads --cuda-quick`.
+  For GPU stacks, see [GPU debugging with CUDA-GDB](src/stat_gpu_debugging.md).
   In the remote GUI, select GDB and use **Attach → Advanced → GDB Path** to override the server default for this attach.
 
 - **Desktop GUI** — Install the standalone `stat-gui` package and its graphics dependencies using the
@@ -251,7 +251,8 @@ Sampling collects one snapshot by default and detaches before returning. With mu
 identifies the accumulated 3D graph. Open a downloaded graph with `stat-view /path/to/graph.dot`, or start `stat-gui`
 and choose **File > Open**. The examples below show excerpts from the saved `response.json`.
 
-Use `--with-threads` to include threads, or `--sample-type 'function only'` for function-only traces. By default, the
+Use `--with-threads` to include host helper threads or `--with-device-threads` for CUDA device stacks.
+Use `--sample-type 'function only'` for function-only traces. By default, the
 application stays paused between snapshots. To let it run between snapshots, add `--trace-frequency MS` to a command
 with `--samples 2` or more. For example, `--samples 2 --trace-frequency 2500` collects two snapshots with 2.5 seconds of
 application run time between them. Use `--trace-frequency 0` to keep it paused. You can also use

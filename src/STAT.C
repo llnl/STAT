@@ -72,9 +72,6 @@ typedef struct
     int dysectArgc;
     char **dysectArgv;
 #endif
-#ifdef STAT_GDB_BE
-    bool withCudaQuick;
-#endif
 } StatArgs_t;
 
 //! Prints the usage directions
@@ -350,7 +347,8 @@ int main(int argc, char **argv)
     {
         if (statArgs->comprehensive)
         {
-            statArgs->sampleType = 0;
+            // Device thread selection applies to every comprehensive sample format.
+            statArgs->sampleType &= STAT_SAMPLE_DEVICE_THREADS;
             statArgs->sampleType |= STAT_SAMPLE_CLEAR_ON_SAMPLE;
             if (statArgs->withThreads == true)
                 statArgs->sampleType |= STAT_SAMPLE_THREADS;
@@ -492,13 +490,15 @@ void printUsage()
     fprintf(stderr, "  -P, --withpc\t\t\tsample program counter in addition to\n\t\t\t\tfunction name\n");
     fprintf(stderr, "  -m, --withmoduleoffset\tsample module offset only\n");
     fprintf(stderr, "  -i, --withline\t\tsample source line number in addition\n\t\t\t\tto function name\n");
-    fprintf(stderr, "  -w, --withthreads\t\tsample helper threads in addition to the\n\t\t\t\tmain thread\n");
+    fprintf(stderr, "  -w, --withthreads\t\tsample host helper threads in addition to the\n\t\t\t\tmain thread\n");
     fprintf(stderr, "  -H, --maxdaemonthreads <num>\tmax number of threads per daemon\n");
 #ifdef OMP_STACKWALKER
     fprintf(stderr, "  -o, --withopenmp\t\ttranslate OpenMP stacks to logical application\n\t\t\t\tview\n");
 #endif
 #ifdef STAT_GDB_BE
     fprintf(stderr, "  -G, --gdb\t\t\tuse (cuda) gdb to drive the daemons\n");
+    fprintf(stderr, "      --gdb-path <path>\toverride the debugger executable on the compute nodes (requires -G)\n");
+    fprintf(stderr, "  -W, --with-device-threads\tcollect CUDA device stacks with cuda-gdb\n");
     fprintf(stderr, "  -Q, --cudaquick\t\tgather less comprehensive, but faster cuda traces\n");
 #endif
     fprintf(stderr, "  -c, --comprehensive\t\tgather 5 traces: function only; module offset;\n\t\t\t\tfunction + pc; function + line; and 3D function\n\t\t\t\tonly\n");
@@ -560,7 +560,10 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
     string remotePid, remoteHost, nProcsOpt;
     string::size_type colonPos;
     StatError_t statError;
-    enum { STAT_OPT_WITH_CHILDREN = 1000, STAT_OPT_BACKEND, STAT_OPT_NATIVE };
+    enum { STAT_OPT_WITH_CHILDREN = 1000, STAT_OPT_BACKEND, STAT_OPT_NATIVE, STAT_OPT_GDB_PATH };
+#ifdef STAT_GDB_BE
+    const char *gdbPath = NULL;
+#endif
     struct option longOptions[] =
     {
         {"attach-job",          required_argument,  0, STAT_OPT_ATTACH_JOB},
@@ -591,6 +594,10 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
         {"countrep",            no_argument,        0, 'U'},
         {"gdb",                 no_argument,        0, 'G'},
         {"cudaquick",           no_argument,        0, 'Q'},
+#ifdef STAT_GDB_BE
+        {"with-device-threads", no_argument,        0, 'W'},
+        {"gdb-path",            required_argument,  0, STAT_OPT_GDB_PATH},
+#endif
         {"fanout",              required_argument,  0, 'f'},
         {"nodes",               required_argument,  0, 'n'},
         {"nodesfile",           required_argument,  0, 'N'},
@@ -635,9 +642,9 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
     {
         int firstArg = optind;
 #ifdef DYSECTAPI
-        opt = getopt_long(argc, argv,"hVvqPmiocwyaCIAxSMUGQKf:n:p:j:r:R:t:T:d:F:s:l:L:u:D:z:H:X:b:Y:N:", longOptions, &optionIndex);
+        opt = getopt_long(argc, argv,"hVvqPmiocwWyaCIAxSMUGQKf:n:p:j:r:R:t:T:d:F:s:l:L:u:D:z:H:X:b:Y:N:", longOptions, &optionIndex);
 #else
-        opt = getopt_long(argc, argv,"hVvqPmiocwyaCIAxSMUGQKf:n:p:j:r:R:t:T:d:F:s:l:L:u:D:z:H:N:", longOptions, &optionIndex);
+        opt = getopt_long(argc, argv,"hVvqPmiocwWyaCIAxSMUGQKf:n:p:j:r:R:t:T:d:F:s:l:L:u:D:z:H:N:", longOptions, &optionIndex);
 #endif
         if (opt == -1)
             break;
@@ -839,8 +846,13 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
             statArgs->applicationOption = STAT_GDB_ATTACH;
             statArgs->daemonBackend = STAT_DAEMON_BACKEND_GDB;
             break;
+        case STAT_OPT_GDB_PATH:
+            gdbPath = optarg;
+            break;
+        case 'W':
+            statArgs->sampleType |= STAT_SAMPLE_DEVICE_THREADS;
+            break;
         case 'Q':
-            statArgs->withCudaQuick = true;
             statArgs->sampleType |= STAT_SAMPLE_CUDA_QUICK;
             statArgs->comprehensive = false;
             break;
@@ -929,6 +941,33 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
         statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__, "--native requires --pystack or --backend pystack\n");
         return STAT_ARG_ERROR;
     }
+
+#ifdef STAT_GDB_BE
+    if ((statArgs->sampleType & STAT_SAMPLE_DEVICE_THREADS) &&
+        statArgs->daemonBackend != STAT_DAEMON_BACKEND_GDB)
+    {
+        statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__, "--with-device-threads requires -G\n");
+        return STAT_ARG_ERROR;
+    }
+    if ((statArgs->sampleType & STAT_SAMPLE_CUDA_QUICK) && !(statArgs->sampleType & STAT_SAMPLE_DEVICE_THREADS))
+    {
+        statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__, "-Q requires --with-device-threads\n");
+        return STAT_ARG_ERROR;
+    }
+    if (gdbPath != NULL)
+    {
+        if (statArgs->daemonBackend != STAT_DAEMON_BACKEND_GDB || gdbPath[0] == '\0')
+        {
+            statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__, "--gdb-path requires a nonempty path and -G\n");
+            return STAT_ARG_ERROR;
+        }
+        if (setenv("STAT_GDB", gdbPath, 1) != 0)
+        {
+            statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__, "Failed to set STAT_GDB: %s\n", strerror(errno));
+            return STAT_ARG_ERROR;
+        }
+    }
+#endif
 
     if (strcmp(logOutDir, "NULL") != 0 && logType != 0)
     {
