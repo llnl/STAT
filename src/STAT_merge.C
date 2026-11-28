@@ -103,7 +103,7 @@ static PyObject *py_Add_Trace(PyObject *self, PyObject *args)
     int i, task, tid, count, size, nodeId, prevId, handle, bit, byte;
     int bvIndex, countIndex, repIndex, sumIndex, tcountIndex, tbvsumIndex, tbvIndex, functionIndex, sourceIndex, lineIndex;
     char *trace, *ptr, *next, *curFrame, *tmp;
-    char path[BUFSIZE], prevPath[BUFSIZE];
+    string path = "/";
     StatBitVectorEdge_t *newEdge = NULL, *newTEdge = NULL;
     StatCountRepEdge_t *countRepEdge = NULL;
     graphlib_nodeattr_t nodeAttr = {1,0,20,GRC_LIGHTGREY,0,0,(char *)"",-1,NULL};
@@ -229,7 +229,6 @@ static PyObject *py_Add_Trace(PyObject *self, PyObject *args)
         fprintf(stderr, "Failed to get node attr index for key line\n");
         return Py_BuildValue("i", STAT_GRAPHLIB_ERROR);
     }
-    snprintf(path, BUFSIZE, "/");
     prevId = 0;
     next = trace;
     ptr = trace;
@@ -290,10 +289,9 @@ static PyObject *py_Add_Trace(PyObject *self, PyObject *args)
             nodeAttr.attr_values[functionIndex] = (void *)tmp;
         }
         next += size;
-        snprintf(prevPath, BUFSIZE, "%s", path);
-        snprintf(path, BUFSIZE, "%s%s", prevPath, curFrame);
+        path += curFrameString;
         free(curFrame);
-        nodeId = statStringHash(path);
+        nodeId = statStringHash(path.c_str());
 
         graphlibError = graphlib_addNode(currentGraph, nodeId, &nodeAttr);
         if (GRL_IS_FATALERROR(graphlibError))
