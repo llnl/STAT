@@ -184,7 +184,7 @@ stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat sam
 ```
 
 If several instances contain the same ID, use the returned allocation/application pair or specify
-`--flux-allocation ALLOCATION_ID` before the subcommand. With an explicit allocation, `sample-job` attaches directly and `list-jobs` lists only that instance.
+`--flux-allocation ALLOCATION_ID` before the subcommand. This selects Flux for `sample-job` and scopes `list-jobs` to that instance.
 
 ### Check your connection
 
@@ -381,14 +381,14 @@ From your client, pass the outer ID to `--flux-allocation` and the inner ID to `
 
 ```bash
 stat-gui-remote-cli --remote-login user@login-host --remote-prefix /path/to/stat-install --flux-allocation ƒESxaZPeGP \
-  sample-job ƒ25GUqV1 --scheduler flux --samples 2
+  sample-job ƒ25GUqV1 --samples 2
 ```
 
 The server loads its installed environment before running `flux proxy ALLOCATION_ID`. It can use the Flux path found
 when STAT was configured, or the one already on the SSH session's `PATH`. The noninteractive SSH session must also
 be able to reach the Flux broker through a local socket or a site-configured `FLUX_URI`. A profile loaded only in a login
 shell may leave `FLUX_URI` unset for Remote Connect. Check with `ssh -T user@login-host 'flux jobs'` if Flux is on your SSH `PATH`.
-Select `--scheduler flux` explicitly on clusters that also provide Slurm.
+When sampling in the current Flux instance, `sample-job APPLICATION_JOB_ID` detects Flux is the available scheduler on the login node's `PATH`.
 
 The server starts `flux job attach --read-only --debug` for the selected application, attaches STAT to the helper PID,
 and releases the helper after detach. This requires a running job and a Flux-capable LaunchMON installation with permission

@@ -1,5 +1,28 @@
 # STAT Usage Example
 
+## Attach by job ID with stat-cl
+
+For a running Slurm job with a single launcher, STAT can look up the launcher by job ID:
+
+```bash
+stat-cl --attach-job JOBID
+```
+
+If the job has multiple launchers, STAT prints their host and PID so you can choose the step to sample.
+On the login node, STAT needs noninteractive SSH access to the host running the launcher.
+
+For a nested Flux job, pass the application job ID and the outer allocation ID:
+
+```bash
+stat-cl --attach-job APPLICATION_JOB_ID --flux-allocation ALLOCATION_ID
+```
+
+If you are already inside the Flux instance and Flux is the only scheduler on your PATH,
+use `stat-cl --attach-job APPLICATION_JOB_ID`.
+The `--jobid` option adds a label to the output directory name.
+
+## Attach through a launcher
+
 The most typical usage is to invoke STAT on the job launcher's PID:
 
 ```text

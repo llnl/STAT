@@ -11,12 +11,16 @@ if ENABLE_GDB
 python_PYTHON += stat_cuda_gdb.py cuda_gdb.py gdb.py roc_gdb.py oneapi_gdb.py
 endif
 
+# stat-cl also uses the scheduler discovery and Flux debug helper modules.
+python_PYTHON += stat_cl_job.py
+remotedir = $(pythondir)/remote
+remote_PYTHON = remote/__init__.py remote/stat_server_helpers.py remote/stat_server_slurm.py
+remote_PYTHON += remote/stat_server_flux.py remote/stat_ssh.py
+
 if ENABLE_GUI
 bin_SCRIPTS += stat-gui-server stat-gui-remote-cli
-remotedir = $(pythondir)/remote
-remote_PYTHON = remote/__init__.py remote/stat_client_connection.py remote/stat_client_gui.py remote/stat_client_slurm.py
+remote_PYTHON += remote/stat_client_connection.py remote/stat_client_gui.py remote/stat_client_slurm.py
 remote_PYTHON += remote/stat_server_session.py remote/stat_server.py remote/stat_client_cli.py
-remote_PYTHON += remote/stat_server_helpers.py remote/stat_server_slurm.py remote/stat_server_flux.py remote/stat_ssh.py
 python_PYTHON += STATGUI.py STATview.py
 
 if ENABLE_PYTHON2

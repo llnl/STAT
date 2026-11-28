@@ -224,8 +224,8 @@ def main(argv=None):
     sample_job.add_argument("jobid")
     sample_job.add_argument(
         "--scheduler", default="auto", choices=("auto", "slurm", "lsf", "alps", "flux"),
-        help="job-ID resolver on the server (default: auto-detect Slurm, LSF or ALPS on PATH). "
-             "Select flux explicitly for Flux jobs.")
+        help="by default, use the supported scheduler on the cluster's PATH. "
+             "If none or several are found, choose a scheduler explicitly. --flux-allocation selects Flux.")
 
     sample_process = subparsers.add_parser("sample-process", help="sample an MPI launcher or a serial process")
     sample_process.add_argument("pid", type=int, help="launcher PID on the server host")
@@ -280,6 +280,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command is None:
         parser.error("a command is required")
+
+    if args.command == "sample-job" and args.flux_allocation:
+        # error for incompatible scheduler selection when using --flux-allocation
+        if args.scheduler not in ("auto", "flux"):
+            parser.error("--flux-allocation requires Flux job sampling")
+        args.scheduler = "flux"
 
     sampling = args.command in ("sample-process", "sample-job")
     if sampling and args.backend != "pystack" and (args.native or args.with_children):
