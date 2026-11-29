@@ -978,8 +978,9 @@ class STATNode(STATElement):
             ret += "\nout_edge:\n%s\n" % str(edge)
         return ret
 
-    def is_inside(self, x, y):
+    def is_inside(self, x, y, radius=None):
         """Determine if the specified coordinates are in this node."""
+        # Accept the xdot radius argument. Nodes use their rectangular bounds.
         return self.x1 <= x and x <= self.x2 and self.y1 <= y and y <= self.y2
 
     def get_label(self, x, y):
@@ -990,8 +991,8 @@ class STATNode(STATElement):
             return Label(self, self.attrs["label"])
         return None
 
-    def get_url(self, x, y):
-        """Dummy function to satisfy xdot motion notify."""
+    def get_url(self, x, y, radius=None):
+        """STAT nodes do not link to URLs."""
         return None
 
     def get_edge_label(self, x, y):
@@ -1143,11 +1144,23 @@ class STATEdge(STATElement):
             ret += "\tattrs[%s] = %s\n" % (key, self.attrs[key])
         return ret
 
-    def get_jump(self, x, y, to_dst=False):
-        """Get the jump object if specified coordintes are in the edge."""
-        if xdot_ui_elements.square_distance(x, y, *self.points[0]) <= self.RADIUS*self.RADIUS:
+    def get_url(self, x, y, radius=None):
+        """STAT edges use jump navigation and have no URL."""
+        return None
+
+    def is_inside(self, x, y, radius):
+        """Use the same endpoint targets for click selection and jump navigation."""
+        # Unlike nodes, edges use the radius passed by xdot.
+        return self.get_jump(x, y, radius) is not None
+
+    def get_jump(self, x, y, radius=None, to_dst=False):
+        """Jump to the opposite endpoint when the pointer is within the hit radius."""
+        # xdot 1.6 passes a direction flag in the position used for radius in 1.7.
+        if radius is None or isinstance(radius, bool):
+            radius = self.RADIUS
+        if xdot_ui_elements.square_distance(x, y, *self.points[0]) <= radius * radius:
             return xdot_ui_elements.Jump(self, self.dst.x, self.dst.y, highlight=set([self, self.dst]))
-        if xdot_ui_elements.square_distance(x, y, *self.points[-1]) <= self.RADIUS*self.RADIUS:
+        if xdot_ui_elements.square_distance(x, y, *self.points[-1]) <= radius * radius:
             return xdot_ui_elements.Jump(self, self.src.x, self.src.y, highlight=set([self, self.dst]))
         return None
 
