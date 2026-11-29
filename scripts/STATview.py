@@ -2953,6 +2953,7 @@ class STATNullAction(xdot_ui_actions.DragAction):
     def on_motion_notify(self, event):
         """Highlight the call path of the node/edge that is moused over."""
         dot_widget = self.dot_widget
+        dot_widget.get_window().set_cursor(None)
         item = dot_widget.get_label(event.x, event.y)
         if item is None:
             item = dot_widget.get_jump(event.x, event.y)
@@ -2962,10 +2963,6 @@ class STATNullAction(xdot_ui_actions.DragAction):
                 if not hasattr(node, "hide"):
                     return False
                 if node.hide is False:
-                    if hasattr(dot_widget.window, "set_cursor"):
-                        dot_widget.window.set_cursor(gtk.gdk.Cursor(gtk.gdk.ARROW))
-                    else:
-                        dot_widget.get_window().set_cursor(gdk.Cursor(gdk.CursorType.ARROW))
                     highlight_list = []
                     while node is not None:
                         #highlight_list.append(node)
@@ -2976,16 +2973,8 @@ class STATNullAction(xdot_ui_actions.DragAction):
                         node = edge.src
                     dot_widget.set_highlight(highlight_list)
             else:
-                if hasattr(dot_widget.window, "set_cursor"):
-                    dot_widget.window.set_cursor(gtk.gdk.Cursor(gtk.gdk.ARROW))
-                else:
-                    dot_widget.get_window().set_cursor(gdk.Cursor(gdk.CursorType.ARROW))
                 dot_widget.set_highlight(None)
         else:
-            if hasattr(dot_widget.window, "set_cursor"):
-                dot_widget.window.set_cursor(gtk.gdk.Cursor(gtk.gdk.ARROW))
-            else:
-                dot_widget.get_window().set_cursor(gdk.Cursor(gdk.CursorType.ARROW))
             dot_widget.set_highlight(None)
 
 
