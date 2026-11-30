@@ -9,7 +9,8 @@ version = "4.3.0"
 description = "Standalone STAT GUI and Call graph viewer"
 requires-python = ">=3.10"
 license = { text = "BSD-3-Clause" }
-dependencies = ["xdot>=1.3,<2", "Pygments>=2.10"]
+# xdot 1.7 is the newest version tested with the STAT viewer.
+dependencies = ["xdot>=1.3,<=1.7", "Pygments>=2.10"]
 
 [project.scripts]
 stat-gui = "stat_gui.entry:main"

@@ -1,5 +1,6 @@
 """Check edge navigation, node opacity and keyboard zoom using installed STAT."""
 
+import inspect
 import unittest
 
 import cairo
@@ -13,14 +14,20 @@ class ViewerCompatibilityTests(unittest.TestCase):
         return statview.STATNode(x, 20, x-8, 12, x+8, 28, [shape], 'frame', {})
 
     def test_edge_navigation(self):
-        """Create an edge and check that direct and xdot calls jump to its destination."""
+        """Check edge navigation through the legacy and xdot 1.7 callbacks."""
         edge = statview.STATEdge(self.node(10), self.node(90),
                                 [(10, 20), (90, 20)], [], '1:[0]', {})
         graph = statview.xdot_ui_elements.Graph(100, 40, [], [], [edge])
 
         self.assertEqual(edge.get_jump(10, 20).x, 90)
         self.assertEqual(edge.get_jump(10, 20, False).x, 90)
-        self.assertEqual(graph.get_jump(10, 20).x, 90)
+        # The pointer is four units from the endpoint. Only the larger radius hits.
+        if 'radius' in inspect.signature(graph.get_jump).parameters:
+            self.assertEqual(graph.get_jump(14, 20, 5).x, 90)
+            self.assertIsNone(graph.get_jump(14, 20, 3))
+            self.assertIsNone(graph.get_url(10, 20, 5))
+        else:
+            self.assertEqual(graph.get_jump(10, 20).x, 90)
 
     def test_hidden_node_drawing(self):
         """Draw a node with xdot and check its alpha when hidden and visible."""
