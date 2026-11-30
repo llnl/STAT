@@ -15,7 +15,7 @@ stat_server_session.py; this module only handles the protocol and connection
 lifecycle. EOF or successful server.shutdown ends the loop and triggers session
 cleanup. EOF cannot interrupt a native operation already executing.
 
-Usage (normally started automatically by stat-gui-remote-cli or the GUI)::
+Usage (normally started automatically by stat-remote-cl or the GUI)::
 
     stat-gui-server
     ssh -T user@cluster stat-gui-server

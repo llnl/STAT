@@ -480,6 +480,7 @@ void printUsage()
     fprintf(stderr, "\nSTAT, the Stack Trace Analysis Tool, is a highly scalable, lightweight tool that gathers and merges stack traces from a parallel application's processes.  STAT can gather and merge multiple stack traces per process, showing the application's time varying behavior.  The output shows the global application behavior and can be used to identify process equivalence classes, subsets of tasks that exhibit similar behavior.  A representative of each equivalence class can be fed into a heavyweight debugger for root cause analysis.  Running STAT will create a stat_results directory that contains \".dot\" files that are best viewed with the STATview GUI.  They can also be viewed with the \"dotty\" utility from graphviz.\n");
     fprintf(stderr, "\nUsage:\n");
     fprintf(stderr, "\tstat-cl [OPTIONS] <launcherPid_>\n");
+    fprintf(stderr, "\tstat-cl [OPTIONS] --attach-job <id> [--scheduler slurm|flux] [--flux-allocation <id>]\n");
     fprintf(stderr, "\tstat-cl [OPTIONS] -C <application_launch_command>\n");
     fprintf(stderr, "\tstat-cl [OPTIONS] -I [<exe>@<host:pid>]+\n");
     fprintf(stderr, "\nStack trace sampling options:\n");
@@ -552,6 +553,9 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
     int i, opt, optionIndex = 0;
     unsigned int logType = 0;
     bool createJob = false, serialJob = false;
+    enum { STAT_OPT_ATTACH_JOB = 1100, STAT_OPT_SCHEDULER, STAT_OPT_FLUX_ALLOCATION };
+    const char *job = NULL, *scheduler = NULL, *allocation = NULL;
+    vector<const char *> nativeArgs;
     char logOutDir[BUFSIZE];
     string remotePid, remoteHost, nProcsOpt;
     string::size_type colonPos;
@@ -559,6 +563,9 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
     enum { STAT_OPT_WITH_CHILDREN = 1000, STAT_OPT_BACKEND, STAT_OPT_NATIVE };
     struct option longOptions[] =
     {
+        {"attach-job",          required_argument,  0, STAT_OPT_ATTACH_JOB},
+        {"scheduler",           required_argument,  0, STAT_OPT_SCHEDULER},
+        {"flux-allocation",     required_argument,  0, STAT_OPT_FLUX_ALLOCATION},
         {"help",                no_argument,        0, 'h'},
         {"version",             no_argument,        0, 'V'},
         {"verbose",             no_argument,        0, 'v'},
@@ -626,6 +633,7 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
 
     while (1)
     {
+        int firstArg = optind;
 #ifdef DYSECTAPI
         opt = getopt_long(argc, argv,"hVvqPmiocwyaCIAxSMUGQKf:n:p:j:r:R:t:T:d:F:s:l:L:u:D:z:H:X:b:Y:N:", longOptions, &optionIndex);
 #else
@@ -633,6 +641,14 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
 #endif
         if (opt == -1)
             break;
+        // the resolver relaunches STATbin with the native options and the resolved PID.
+        switch (opt)
+        {
+            case STAT_OPT_ATTACH_JOB: job = optarg; continue;
+            case STAT_OPT_SCHEDULER: scheduler = optarg; continue;
+            case STAT_OPT_FLUX_ALLOCATION: allocation = optarg; continue;
+        }
+        nativeArgs.insert(nativeArgs.end(), argv + firstArg, argv + optind);
         if (opt == 'C')
         {
             createJob = true;
@@ -870,6 +886,42 @@ StatError_t parseArgs(StatArgs_t *statArgs, STAT_FrontEnd *statFrontEnd, int arg
             return STAT_ARG_ERROR;
         }; /* switch(opt) */
     } /* while (1) */
+
+    // with stat-cl, --scheduler and --flux-allocation each require --attach-job JOBID.
+    if (!job && (scheduler || allocation))
+    {
+        statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__,
+                               "--scheduler and --flux-allocation require --attach-job JOBID\n");
+        return STAT_ARG_ERROR;
+    }
+
+    // for --attach-job, the resolver finds the target PID and runs STATbin again to attach.
+    if (job)
+    {
+        if (!*job || createJob || serialJob || optind != argc)
+        {
+            statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__,
+                                   "Job options require --attach-job JOBID as the only target\n");
+            return STAT_ARG_ERROR;
+        }
+
+        // the resolver takes job settings followed by the native STAT command and its arguments.
+        vector<const char *> command = {
+            STAT_JOB_PYTHON,
+            STAT_JOB_SCRIPT,
+            job,
+            scheduler ? scheduler : "auto",
+            allocation ? allocation : "",
+            argv[0]
+        };
+        command.insert(command.end(), nativeArgs.begin(), nativeArgs.end());
+        command.push_back(NULL);
+
+        execvp(command[0], const_cast<char *const *>(command.data()));
+        statFrontEnd->printMsg(STAT_ARG_ERROR, __FILE__, __LINE__,
+                               "Cannot start job resolver: %s\n", strerror(errno));
+        return STAT_ARG_ERROR;
+    }
 
     if (statArgs->pystackNativeMode == STAT_PYSTACK_PYTHON_AND_NATIVE &&
         statArgs->daemonBackend != STAT_DAEMON_BACKEND_PYSTACK)

@@ -170,6 +170,6 @@ fi
 AC_CONFIG_FILES([scripts/stat-core-merger])
 AC_CONFIG_FILES([scripts/attach-helper
                  scripts/stat-gui-server
-                 scripts/stat-gui-remote-cli])
+                 scripts/stat-remote-cl])
 
 AC_OUTPUT

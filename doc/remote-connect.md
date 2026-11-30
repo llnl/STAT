@@ -15,7 +15,7 @@ and then locally on laptop/desktop to attach to your application, collects stack
 - **Desktop GUI** — Install the standalone `stat-gui` package and its graphics dependencies using the
   [desktop GUI installation guide](../scripts/gui/README.md). The desktop GUI can run without native STAT libraries.
 
-- **Desktop CLI** — The same standalone package installs `stat-gui-remote-cli`. The command runs with Python and OpenSSH
+- **Desktop CLI** — The same standalone package installs `stat-remote-cl`. The command runs with Python and OpenSSH
   and can connect without native STAT libraries or a graphical display on the desktop.
 
 Start with your cluster's recommended SSH settings in the **desktop's** `~/.ssh/config`.
@@ -163,8 +163,8 @@ STAT remote client installation also provides CLI interface that can be used if 
 From the desktop, list your applications on the chosen scheduler. Each command prints a JSON object with a `jobs` array.
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat --list-jobs
-stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux
+stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs
+stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux
 ```
 
 By default, STAT checks for `squeue` on the server and uses Slurm if available. Otherwise, it checks for `flux`.
@@ -180,18 +180,18 @@ Automatic Flux job discovery requires flux-core 0.83.0 or newer on the cluster. 
 its owning `allocation`. Use the application's `jobid` directly:
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat sample-job APPLICATION_JOB_ID --scheduler flux
+stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat sample-job APPLICATION_JOB_ID --scheduler flux
 ```
 
 If several instances contain the same ID, use the returned allocation/application pair or specify
-`--flux-allocation ALLOCATION_ID` before the subcommand. With an explicit allocation, `sample-job` attaches directly and `list-jobs` lists only that instance.
+`--flux-allocation ALLOCATION_ID` before the subcommand. This selects Flux for `sample-job` and scopes `list-jobs` to that instance.
 
 ### Check your connection
 
 Run the status command from the client machine. Replace the login and installation prefix with your cluster settings.
 
 ```bash
-stat-gui-remote-cli --remote-prefix /path/to/stat/install/dir --remote-login user@cluster status
+stat-remote-cl --remote-prefix /path/to/stat/install/dir --remote-login user@cluster status
 ```
 
 The output should look like:
@@ -272,7 +272,7 @@ The example sleeps for about 30 seconds, so run the client command promptly whil
 printed PID:
 
 ```bash
-stat-gui-remote-cli --remote-login user@server \
+stat-remote-cl --remote-login user@server \
   --remote-prefix /path/to/stat-install \
   sample-process 12345 --serial --samples 2 --output-dir ./serial-samples
 ```
@@ -300,7 +300,7 @@ echo "$!"
 While it is running, use the printed PID from your client machine:
 
 ```bash
-stat-gui-remote-cli --remote-login user@launcher-host \
+stat-remote-cl --remote-login user@launcher-host \
   --remote-prefix /path/to/stat-install \
   sample-process 12345 --samples 2 --output-dir ./mpi-samples
 ```
@@ -326,7 +326,7 @@ and the merged graph `02_attach-demo.00XX.3D.dot`.
 For a running Slurm job, provide its job ID from a server with access to Slurm:
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host \
+stat-remote-cl --remote-login user@login-host \
   --remote-prefix /path/to/stat-install \
   sample-job JOBID --scheduler slurm --samples 2 --output-dir ./job-samples
 ```
@@ -380,15 +380,15 @@ $ flux proxy ƒESxaZPeGP flux jobs -f running
 From your client, pass the outer ID to `--flux-allocation` and the inner ID to `sample-job`. Replace both IDs with those from your running job.
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host --remote-prefix /path/to/stat-install --flux-allocation ƒESxaZPeGP \
-  sample-job ƒ25GUqV1 --scheduler flux --samples 2
+stat-remote-cl --remote-login user@login-host --remote-prefix /path/to/stat-install --flux-allocation ƒESxaZPeGP \
+  sample-job ƒ25GUqV1 --samples 2
 ```
 
 The server loads its installed environment before running `flux proxy ALLOCATION_ID`. It can use the Flux path found
 when STAT was configured, or the one already on the SSH session's `PATH`. The noninteractive SSH session must also
 be able to reach the Flux broker through a local socket or a site-configured `FLUX_URI`. A profile loaded only in a login
 shell may leave `FLUX_URI` unset for Remote Connect. Check with `ssh -T user@login-host 'flux jobs'` if Flux is on your SSH `PATH`.
-Select `--scheduler flux` explicitly on clusters that also provide Slurm.
+When sampling in the current Flux instance, `sample-job APPLICATION_JOB_ID` detects Flux is the available scheduler on the login node's `PATH`.
 
 The server starts `flux job attach --read-only --debug` for the selected application, attaches STAT to the helper PID,
 and releases the helper after detach. This requires a running job and a Flux-capable LaunchMON installation with permission
@@ -420,7 +420,7 @@ launcher runs there. From the login node, verify that you can SSH to the selecte
 the command below from your laptop or desktop, replacing the hosts, installation path, and job ID with your own values.
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host \
+stat-remote-cl --remote-login user@login-host \
   --remote-server-host compute-arm-01 \
   --remote-prefix /path/to/arm-stat-install \
   sample-job JOBID --scheduler slurm --samples 2
@@ -450,7 +450,7 @@ and `--output-dir` to save the CLI response and graphs on your workstation.
 For example, from your workstation:
 
 ```bash
-stat-gui-remote-cli \
+stat-remote-cl \
   --remote-login user@login-host \
   --remote-server-host compute-host \
   --remote-prefix /path/to/stat-install \

@@ -46,6 +46,7 @@ endif
 
 STATbin_SOURCES = STAT.C STAT.h STAT_FrontEnd.h STAT_lmonFrontEnd.h STAT_GraphRoutines.h
 STATD_SOURCES = STATD.C STAT.h STAT_BackEnd.h STAT_GraphRoutines.h
+STATbin_CPPFLAGS = $(AM_CPPFLAGS) -DSTAT_JOB_PYTHON=\"$(STATPYTHON)\" -DSTAT_JOB_SCRIPT=\"$(pythondir)/stat_cl_job.py\"
 STATbin_LDADD = libstatfe.la @FELIBS@
 STATD_LDADD = libstatbe.la @BELIBS@
 

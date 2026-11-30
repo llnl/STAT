@@ -33,25 +33,25 @@ REMOTE_SOURCE_NODE_TIMEOUT = 5
 auto_detect_rm = attach_helper.auto_detect_rm
 
 
-def select_scheduler(scheduler="auto"):
+def select_scheduler(scheduler="auto", launchers=None):
     """Select a supported job-ID resolver, using launcher presence for auto mode.
 
-    Auto mode requires exactly one supported launcher on PATH. Explicit selection
-    is checked against STAT's resolver names, without probing scheduler access.
+    Auto mode requires exactly one command from the launcher map on PATH.
+    Explicit selection validates the scheduler name without probing access.
     """
+    if launchers is None:
+        launchers = dict(attach_helper.rms, flux="flux")
     scheduler = str(scheduler).lower()
     if scheduler == "auto":
-        available = [name for name, launcher in attach_helper.rms.items()
+        available = [name for name, launcher in launchers.items()
                      if shutil.which(launcher)]
         if len(available) != 1:
             raise ValueError("Specify scheduler explicitly; detected: %s" %
                              (", ".join(available) or "none"))
         return available[0]
-    if scheduler == "flux":
-        return scheduler
-    if scheduler not in attach_helper.rms:
+    if scheduler not in launchers:
         raise ValueError("Unsupported job-ID scheduler %s; supported: %s" %
-                         (scheduler, ", ".join(sorted([*attach_helper.rms, "flux"]))))
+                         (scheduler, ", ".join(sorted(launchers))))
     return scheduler
 
 
