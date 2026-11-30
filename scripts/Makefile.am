@@ -18,7 +18,7 @@ remote_PYTHON = remote/__init__.py remote/stat_server_helpers.py remote/stat_ser
 remote_PYTHON += remote/stat_server_flux.py remote/stat_ssh.py
 
 if ENABLE_GUI
-bin_SCRIPTS += stat-gui-server stat-gui-remote-cli
+bin_SCRIPTS += stat-gui-server stat-remote-cl
 remote_PYTHON += remote/stat_client_connection.py remote/stat_client_gui.py remote/stat_client_slurm.py
 remote_PYTHON += remote/stat_server_session.py remote/stat_server.py remote/stat_client_cli.py
 python_PYTHON += STATGUI.py STATview.py

@@ -30,13 +30,13 @@ the Slurm, LSF or ALPS launchers on its PATH for auto selection. Explicitly
 select the scheduler if detection is ambiguous. Flux jobs require --scheduler flux.
 
 Examples using the installed CLI:
-    stat-gui-remote-cli --remote-login user@cluster status
-    stat-gui-remote-cli --remote-login user@server --remote-prefix /opt/stat \\
+    stat-remote-cl --remote-login user@cluster status
+    stat-remote-cl --remote-login user@server --remote-prefix /opt/stat \\
         sample-process 12345 --serial --backend dyninst
-    stat-gui-remote-cli --remote-login user@login-host \\
+    stat-remote-cl --remote-login user@login-host \\
         sample-job JOBID --scheduler slurm --backend pystack --native --with-children \\
         --samples 2 --output-dir ./job-samples
-    stat-gui-remote-cli --remote-login user@login-host --flux-allocation ALLOCATION_ID \\
+    stat-remote-cl --remote-login user@login-host --flux-allocation ALLOCATION_ID \\
         sample-job APPLICATION_JOB_ID --scheduler flux --samples 2
 
 Sampling prints the local and remote result locations as JSON. Add -v for session details and graph paths,
@@ -205,10 +205,11 @@ def gui_list_jobs(argv, prog="stat-gui"):
 def main(argv=None):
     """Run one SSH command and release the session and transport before returning."""
     argv = sys.argv[1:] if argv is None else argv
+    prog = "stat-remote-cl"
     if "--list-jobs" in argv:
-        return gui_list_jobs(argv, prog="stat-gui-remote-cli")
+        return gui_list_jobs(argv, prog=prog)
 
-    parser = argparse.ArgumentParser(description="Drive STAT remote connect server without opening stat-gui.")
+    parser = argparse.ArgumentParser(prog=prog, description="Sample applications over SSH using STAT Remote Connect.")
     add_connection_arguments(parser)
     parser.epilog = "Use --list-jobs [--scheduler slurm|flux] to list running jobs."
 
