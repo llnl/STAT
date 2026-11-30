@@ -16,7 +16,7 @@ STAT's source code also includes STATBench, a tool to emulate STAT. STATBench en
 
 ### SUPPORTED PLATFORMS
 
-STAT has been ported to several platforms, including Linux clusters, IBM CORAL systems (IBM Power CPUs + NVIDIA GPUs), multiple generations of Blue Gene machines, and Cray systems. Today, STAT can be installed on a wide range of Linux systems, from HPC clusters used for scientific computing to large-scale AI training clusters, including systems with NVIDIA CPUs and GPUs.
+STAT has been ported to several platforms, including Linux clusters, IBM CORAL systems (IBM Power CPUs + NVIDIA GPUs), multiple generations of Blue Gene machines, and Cray systems. Today, STAT can be installed on a wide range of Linux systems, from HPC clusters used for scientific computing to large-scale AI training clusters, including systems with x86 or NVIDIA CPUs, and NVIDIA, AMD, or Intel GPUs.
 
 ### SUPPORTED APPLICATIONS
 
@@ -24,8 +24,7 @@ STAT works with serial and parallel applications across programming models. It s
 
 The sampling backend determines what appears in a stack trace. By default, STAT uses [Dyninst](https://github.com/dyninst/dyninst) to collect native stack
 traces, including application and library frames. With [PyStack](https://github.com/bloomberg/pystack), STAT can capture Python and native frames in the same
-trace, showing which Python call led into a native library. With a configured [`cuda-gdb`](https://docs.nvidia.com/cuda/cuda-gdb/) backend, STAT can collect CUDA
-device callstacks.
+trace, showing which Python call led into a native library. STAT can be configured to use various GDB backends, including [`cuda-gdb`](https://docs.nvidia.com/cuda/cuda-gdb/), `roc-gdb`](https://rocm.docs.amd.com/projects/ROCgdb/en/latest/), or [`gdb-oneapi`](https://www.intel.com/content/www/us/en/developer/tools/oneapi/distribution-for-gdb.html) to collect device callstacks.
 
 ### INSTALLING STAT
 
