@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Copyright (c) 2007-2020, Lawrence Livermore National Security, LLC.
+// SPDX-FileCopyrightText: Modifications Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: BSD-3-Clause
+
 /**
  * STAT daemon integration for PyStack sampling.
  *

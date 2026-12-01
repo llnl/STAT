@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 set -euo pipefail
 
 : "${STAT_CI_ROOT:?Set STAT_CI_ROOT to a writable shared dependency directory}"

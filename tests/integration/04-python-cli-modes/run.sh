@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 # One workload isolates backend selection from the CLI's launch and attachment paths.
 VARIANTS=(launch serial)
 if [ "$EXECUTION" = slurm ]; then

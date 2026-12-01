@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Check Pause callbacks whose STAT session closes before or during execution.
 
 Run the installed callback with fake GUI/session objects and mocked event

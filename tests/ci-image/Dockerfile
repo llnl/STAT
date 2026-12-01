@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 # Inner filesystem for MPI ranks launched through Enroot.
 FROM ubuntu:24.04 AS inner
 RUN apt-get update && apt-get install -y --no-install-recommends \

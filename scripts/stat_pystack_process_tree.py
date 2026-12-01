@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Read Linux process information and discover process ancestry for sampling.
 
 Procfs readers tolerate targets exiting or becoming unreadable during discovery.

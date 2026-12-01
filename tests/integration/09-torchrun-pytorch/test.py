@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """synthetic DDP example for STAT sampling, using random data and a small model.
 
 torchrun workers stay active so STAT can capture training or all-reduce stacks.

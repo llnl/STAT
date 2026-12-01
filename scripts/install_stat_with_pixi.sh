@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 
 # Install STAT using the same Pixi environment and build scripts as CI.
 # Requires Bash, curl, Git, tar, sha256sum and realpath.
