@@ -1454,6 +1454,26 @@ class STATGraph(xdot_ui_elements.Graph):
         else:
             return True
 
+    def on_create_window(self, notebook, page, x, y):
+        # Create a new top-level window at the drop coordinates
+        new_win = gtk.Window(title="Detached Tab")
+        new_win.set_default_size(800, 600)
+        new_win.move(x, y)
+
+        # Create a new Notebook inside the detached window so the tab can be re-attached later
+        new_notebook = gtk.Notebook()
+        new_notebook.set_group_name("source-view-tabs")
+        new_notebook.connect("create-window", self.on_create_window)
+
+        # Close the window automatically if its last tab is dragged back out
+        new_notebook.connect("page-removed", lambda nb, p, n: new_win.destroy() if nb.get_n_pages() == 0 else None)
+
+        new_win.add(new_notebook)
+        new_win.show_all()
+
+        # Returning the new gtk.Notebook tells GTK to move 'page' into it automatically
+        return new_notebook
+
     def view_source(self, node, item=0):
         """Generate a window that displays the source code for the node."""
         fore_color_tags = []
@@ -1559,6 +1579,8 @@ class STATGraph(xdot_ui_elements.Graph):
             self.source_view_window.connect('destroy', self.on_source_view_destroy)
         if self.source_view_notebook is None:
             self.source_view_notebook = gtk.Notebook()
+            self.source_view_notebook.connect("create-window", self.on_create_window)
+            self.source_view_notebook.set_group_name("source-view-tabs")
             self.source_view_window.add(self.source_view_notebook)
         frame = gtk.Frame(label="")
         source_view = gtk.TextView()
@@ -1696,6 +1718,8 @@ class STATGraph(xdot_ui_elements.Graph):
         sw.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
         sw.add(source_view)
         frame.add(sw)
+        self.source_view_notebook.set_tab_detachable(frame, True)
+        self.source_view_notebook.set_tab_reorderable(frame, True)
         self.source_view_window.show_all()
         self.source_view_window.present()
         pages = self.source_view_notebook.get_n_pages()
