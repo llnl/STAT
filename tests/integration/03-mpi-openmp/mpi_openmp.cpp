@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: BSD-3-Clause
+
 // Synthetic MPI/OpenMP workload for STAT rank-main-thread and full application-team coverage.
 
 #include <mpi.h>

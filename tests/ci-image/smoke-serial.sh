@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 set -euo pipefail
 
 source_dir="${1:?usage: smoke-serial.sh SOURCE_DIR INSTALL_PREFIX RESULTS_DIR}"

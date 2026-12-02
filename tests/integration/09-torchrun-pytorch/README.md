@@ -44,8 +44,8 @@ The runtime check validates the collected output and snapshots against:
     "across_samples": [
       {
         "paths_any": [
-          ["*torchrun", "process:cmd:test", "<module>@test.py:109", "main@test.py:86", "distributed_train_step@test.py:*"],
-          ["*torchrun", "process:cmd:test", "<module>@test.py:109", "main@test.py:95", "*", "all_reduce@distributed_c10d.py:*"]
+          ["*torchrun", "process:cmd:test", "<module>@test.py:112", "main@test.py:89", "distributed_train_step@test.py:*"],
+          ["*torchrun", "process:cmd:test", "<module>@test.py:112", "main@test.py:98", "*", "all_reduce@distributed_c10d.py:*"]
         ],
         "attribute": "pcount",
         "source": "ranks",
@@ -62,7 +62,7 @@ This means:
   count, and no `RendezvousConnectionError`.
 - Every snapshot must cover all ranks through `main()`; merged samples must cover all ranks in training or all-reduce.
 - `pcount` counts workers; history checks count distinct rank IDs across paths.
-- Lines 109, 86 and 95 identify this example's entry, training and all-reduce callsites. Inner frames allow different
+- Lines 112, 89 and 98 identify this example's entry, training and all-reduce callsites. Inner frames allow different
   positive source lines.
 
 [Check syntax](../TEST-CHECKS-FORMAT.md) explains the fields and wildcard matching.

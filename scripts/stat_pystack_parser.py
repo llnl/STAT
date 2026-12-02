@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Parse PyStack CLI output into thread records and STAT frame lines.
 
 This module only transforms text; process discovery, collector execution and

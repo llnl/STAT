@@ -1,4 +1,7 @@
 #!/bin/env python
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Collect Python and optional native stacks for STAT through the PyStack CLI.
 
 This adapter selects sampling targets, runs collectors and adds process context.
