@@ -138,6 +138,7 @@ if HAVE_PYGMENTS:
     from pygments.lexers import CLexer
     from pygments.lexers import CppLexer
     from pygments.lexers import FortranLexer
+    from pygments.lexers import PythonLexer
     from STAThelper import STATviewFormatter
     try:
         import gi
@@ -1593,11 +1594,14 @@ class STATGraph(xdot_ui_elements.Graph):
                 if HAVE_PYGMENTS:
                     cpp_file_patterns = ['.C', '.cpp', '.c++', '.cc', '.cxx', '.hpp', '.h++', '.hh', '.hxx']
                     fortran_file_patterns = ['.f', '.F', '.f90', '.F90']
+                    python_file_patterns = ['.py']
                     source_extension = os.path.splitext(os.path.basename(source_full_path))[1]
                     if source_extension in cpp_file_patterns:
                         pygments.highlight(file.read(), CppLexer(), STATviewFormatter())
                     elif source_extension in fortran_file_patterns:
                         pygments.highlight(file.read(), FortranLexer(), STATviewFormatter())
+                    elif source_extension in python_file_patterns:
+                        pygments.highlight(file.read(), PythonLexer(), STATviewFormatter())
                     else:  # default to C
                         pygments.highlight(file.read(), CLexer(), STATviewFormatter())
                     lines = STAThelper.pygments_lines
