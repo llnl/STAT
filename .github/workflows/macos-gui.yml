@@ -1,0 +1,85 @@
+name: macOS GUI CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install-and-test:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS-15-x86-GUI
+            runner: macos-15-intel
+          - label: macOS-15-arm-GUI
+            runner: macos-15
+          - label: macOS-26-x86-GUI
+            runner: macos-26-intel
+          - label: macOS-26-arm-GUI
+            runner: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        id: checkout
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install and test with Pixi
+        run: |
+          bash scripts/gui/install.sh --source "$GITHUB_WORKSPACE" --location "$RUNNER_TEMP/stat-gui"
+
+          # Use the installer’s Pixi binary when it bootstrapped one.
+          workspace="$RUNNER_TEMP/stat-gui/pixi"
+          pixi="$workspace/bin/pixi"
+          if [[ ! -x "$pixi" ]]; then
+            pixi=$(command -v pixi)
+          fi
+
+          run=("$pixi" run --manifest-path "$workspace/pixi.toml")
+
+          # Check the installed launchers from outside the source tree.
+          smoke_test="$GITHUB_WORKSPACE/tests/ci-image/smoke-gui-dot.py"
+          cd "$RUNNER_TEMP"
+          "${run[@]}" python -m pip check
+
+          for command in stat-gui stat-view; do
+            "${run[@]}" "$command" --version
+            "${run[@]}" python "$smoke_test" "$command"
+          done
+
+      - name: Install and test with Homebrew dependencies
+        # Run the second install even when the Pixi install or smoke test fails.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: |
+          brew install python pygobject3 gtk+3 graphviz
+
+          # Inherit Homebrew’s GTK bindings from its Python installation.
+          "$(brew --prefix)/bin/python3" -m venv --system-site-packages "$RUNNER_TEMP/stat-gui-venv"
+          source "$RUNNER_TEMP/stat-gui-venv/bin/activate"
+          python -m pip install ./scripts/gui
+
+          # Check the installed launchers from outside the source tree.
+          smoke_test="$GITHUB_WORKSPACE/tests/ci-image/smoke-gui-dot.py"
+          cd "$RUNNER_TEMP"
+          python -m pip check
+
+          for command in stat-gui stat-view; do
+            "$command" --version
+            python "$smoke_test" "$command"
+          done
