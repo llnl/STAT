@@ -4,6 +4,7 @@
 set -euo pipefail
 
 source_dir="${1:?usage: smoke-gui.sh SOURCE_DIR}"
+source_dir="$(cd "$source_dir" && pwd)"
 work_dir="$(mktemp -d /tmp/stat-ci-gui.XXXXXX)"
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -20,13 +21,7 @@ cp "$source_dir/LICENSE" "$source_dir/STATlogo.gif" "$work_dir/"
 export PATH="$work_dir/venv/bin:$PATH"
 python -m pip install "$work_dir/scripts/gui"
 
-# Each viewer should stay open until the timeout; an early exit is a failure.
+cd "$work_dir"
 for command in stat-gui stat-view; do
-    status=0
-    xvfb-run -a timeout --kill-after=5s 5 "$command" || status=$?
-    if [ "$status" -ne 124 ]; then
-        echo "$command exited early (status $status)" >&2
-        exit 1
-    fi
-    echo "PASS: $command started and stayed running for five seconds"
+    xvfb-run -a timeout --kill-after=5s 45 python "$source_dir/tests/ci-image/smoke-gui-dot.py" "$command"
 done

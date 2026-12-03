@@ -125,7 +125,7 @@ jobs:
             type=gha,scope=libraries-${{ matrix.arch }}
             type=gha,scope=dyninst-${{ matrix.arch }}
 
-      - name: 1.5 Install GUI with pip and check startup
+      - name: 1.5 Install GUI with pip and open a call graph
         id: gui
         run: |
           docker run --rm --platform "${{ matrix.platform }}" \
