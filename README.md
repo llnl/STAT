@@ -1,4 +1,4 @@
-# <img src="STATlogo.gif" alt="STAT Logo"/> STAT: Stack Trace Analysis Tool
+# <img src="data/icons/STATlogo.gif" alt="STAT Logo"/> STAT: Stack Trace Analysis Tool
 
 [![STAT Linux CI](https://github.com/LLNL/STAT/actions/workflows/main.yml/badge.svg?branch=develop)](https://github.com/LLNL/STAT/actions/workflows/main.yml?query=branch%3Adevelop)
 [![STAT macOS GUI CI](https://github.com/LLNL/STAT/actions/workflows/macos-gui.yml/badge.svg?branch=develop)](https://github.com/LLNL/STAT/actions/workflows/macos-gui.yml?query=branch%3Adevelop)

@@ -14,7 +14,8 @@ unset PYTHONPATH PYTHONHOME LD_LIBRARY_PATH CONDA_PREFIX GSETTINGS_SCHEMA_DIR GD
 
 # Pip needs a writable source copy because CI mounts the checkout read-only.
 cp -a "$source_dir/scripts" "$work_dir/"
-cp "$source_dir/LICENSE" "$source_dir/STATlogo.gif" "$work_dir/"
+cp -a "$source_dir/data" "$work_dir/"
+cp "$source_dir/LICENSE" "$work_dir/"
 
 /usr/bin/python3 -m venv --system-site-packages "$work_dir/venv"
 

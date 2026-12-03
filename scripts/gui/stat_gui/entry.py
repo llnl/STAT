@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 
+from .desktop import register_linux_dock_icon
+
 
 def _has_file_chooser_schema(schema_dir):
     """Check the candidate's compiled schemas without inheriting global ones."""
@@ -102,10 +104,40 @@ def _set_application_identity():
     """Set the desktop-visible name before GTK creates the application."""
     try:
         from gi.repository import GLib
-        GLib.set_prgname('STAT-GUI')
-        GLib.set_application_name('STAT-GUI')
+        GLib.set_prgname('STAT')
+        GLib.set_application_name('STAT')
     except (ImportError, AttributeError):
         pass
+
+
+def _relaunch_in_macos_bundle():
+    """Re-execute once from a STAT.app bundle so the Dock shows "STAT", not "Python".
+
+    The Dock names the app after the bundle of the running executable (Python.app
+    for pip and Pixi installs) and ignores renaming at runtime.
+    """
+    script = os.path.abspath(sys.argv[0])
+    # Only re-execute a direct console-script launch (python <script>), not tests
+    # or other programs that run the script in-process.
+    if (sys.platform != 'darwin' or os.environ.get('STAT_GUI_MACOS_BUNDLE')
+            or sys.orig_argv[1:2] != [sys.argv[0]]):
+        return
+    try:
+        from Foundation import NSBundle
+        contents = os.path.expanduser('~/Library/Caches/stat-gui/STAT.app/Contents')
+        launcher = os.path.join(contents, 'MacOS', 'STAT')
+        os.makedirs(os.path.dirname(launcher), exist_ok=True)
+        if os.path.lexists(launcher):
+            os.remove(launcher)
+        os.symlink(NSBundle.mainBundle().executablePath(), launcher)
+        # The bundle name supplies the label; keep Retina rendering like Python.app.
+        with open(os.path.join(contents, 'Info.plist'), 'w') as stream:
+            stream.write('<plist><dict><key>NSHighResolutionCapable</key><true/></dict></plist>')
+        # PYTHONEXECUTABLE keeps the virtual environment and sys.prefix.
+        os.execve(launcher, [launcher, script] + sys.argv[1:],
+                  dict(os.environ, STAT_GUI_MACOS_BUNDLE='1', PYTHONEXECUTABLE=sys.executable))
+    except Exception:
+        pass  # The Dock label is cosmetic and must not prevent GUI startup.
 
 
 def _list_jobs_requested():
@@ -145,7 +177,7 @@ def _main(command):
 
     # Version reporting needs neither GTK initialization nor a display.
     if sys.argv[1:] == ['--version']:
-        print('STAT-GUI %s' % version('stat-gui'))
+        print('STAT %s' % version('stat-gui'))
         return
 
     if command == 'view':
@@ -164,9 +196,11 @@ def _main(command):
         return
 
     # Finish environment preparation before importing GTK-dependent modules.
+    _relaunch_in_macos_bundle()
     _configure_gsettings_schema_dir()
     _configure_gdk_pixbuf_loaders()
     _set_application_identity()
+    register_linux_dock_icon()
     _activate_macos_application()
 
     # Dispatch to the existing viewer or native GUI implementation.
