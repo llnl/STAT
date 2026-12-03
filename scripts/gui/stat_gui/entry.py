@@ -113,6 +113,33 @@ def _list_jobs_requested():
     return wants_job_list(sys.argv[1:])
 
 
+def _activate_macos_application():
+    """Request foreground focus after GTK maps a window on macOS."""
+    if sys.platform != 'darwin':
+        return
+    try:
+        import gi
+        gi.require_version('Gtk', '3.0')
+        from AppKit import NSApplication
+        from gi.repository import GLib, Gtk
+    except (ImportError, ValueError):
+        return  # Keep the GUI usable when the macOS bindings are unavailable.
+
+    def activate():
+        # Wait until a window is mapped before requesting foreground focus.
+        if not any(window.get_mapped() for window in Gtk.Window.list_toplevels()):
+            return True
+        app = NSApplication.sharedApplication()
+        # activate() is available on macOS 14 and later.
+        if hasattr(app, 'activate'):
+            app.activate()
+        else:
+            app.activateIgnoringOtherApps_(True)
+        return False
+
+    GLib.timeout_add(100, activate)
+
+
 def _main(command):
     """Prepare graphics resources and dispatch to the GUI or viewer."""
 
@@ -140,6 +167,7 @@ def _main(command):
     _configure_gsettings_schema_dir()
     _configure_gdk_pixbuf_loaders()
     _set_application_identity()
+    _activate_macos_application()
 
     # Dispatch to the existing viewer or native GUI implementation.
     if command == 'view':

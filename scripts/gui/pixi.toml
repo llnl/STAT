@@ -15,6 +15,10 @@ packaging = "*"
 pygments = "*"
 pip = "*"
 
+[target.osx.dependencies]
+# The installer uses pip --no-deps, so Pixi supplies the macOS bindings.
+pyobjc-framework-cocoa = ">=12"
+
 [pypi-dependencies]
 # xdot 1.7 is the newest version tested with the STAT viewer.
 xdot = ">=1.3,<=1.7"
