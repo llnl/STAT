@@ -33,26 +33,46 @@ REMOTE_SOURCE_NODE_TIMEOUT = 5
 auto_detect_rm = attach_helper.auto_detect_rm
 
 
-def select_scheduler(scheduler="auto", launchers=None):
-    """Select a supported job-ID resolver, using launcher presence for auto mode.
+def detect_flux_or_slurm():
+    """Use the available scheduler client, probing Flux only when both are installed."""
+    has_slurm = shutil.which("squeue")
+    if not shutil.which("flux"):
+        return "slurm" if has_slurm else None
+    if not has_slurm:
+        return "flux"
 
-    Auto mode requires exactly one command from the launcher map on PATH.
-    Explicit selection validates the scheduler name without probing access.
-    """
+    try:
+        probe = subprocess.run(["flux", "uptime"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return "slurm"
+    return "flux" if probe.returncode == 0 else "slurm"
+
+
+def select_scheduler(scheduler="auto", launchers=None):
+    """Select a job-ID resolver, honoring a caller-provided launcher map."""
+    scheduler = str(scheduler).lower()
+
+    # Only Remote Connect auto-detects Flux or Slurm before checking launcher commands.
+    if scheduler == "auto" and launchers is None:
+        detected = detect_flux_or_slurm()
+        if detected:
+            return detected
+
     if launchers is None:
         launchers = dict(attach_helper.rms, flux="flux")
-    scheduler = str(scheduler).lower()
-    if scheduler == "auto":
-        available = [name for name, launcher in launchers.items()
-                     if shutil.which(launcher)]
-        if len(available) != 1:
-            raise ValueError("Specify scheduler explicitly; detected: %s" %
-                             (", ".join(available) or "none"))
-        return available[0]
-    if scheduler not in launchers:
-        raise ValueError("Unsupported job-ID scheduler %s; supported: %s" %
-                         (scheduler, ", ".join(sorted(launchers))))
-    return scheduler
+
+    if scheduler != "auto":
+        if scheduler not in launchers:
+            raise ValueError("Unsupported job-ID scheduler %s; supported: %s" %
+                             (scheduler, ", ".join(sorted(launchers))))
+        return scheduler
+
+    available = [name for name, launcher in launchers.items() if shutil.which(launcher)]
+    if len(available) != 1:
+        raise ValueError("Specify scheduler explicitly; detected: %s" %
+                         (", ".join(available) or "none"))
+    return available[0]
 
 
 def list_jobs(rm=None, user=None):

@@ -314,7 +314,7 @@ class RemoteGUI:
         schedulers = self.remote.health.get('job_schedulers', ['slurm'])
         scheduler = args.scheduler
         if scheduler == 'auto':
-            scheduler = 'flux' if args.flux_allocation else next(iter(schedulers), 'slurm')
+            scheduler = 'flux' if args.flux_allocation else self.remote.health.get('scheduler', next(iter(schedulers), 'slurm'))
 
         self.types['Resource Manager'] = [name.title() for name in dict.fromkeys([scheduler, *schedulers])]
         self.options['Resource Manager'] = scheduler.title()
@@ -413,6 +413,8 @@ class RemoteGUI:
     def _list_running_jobs(self, scheduler):
         # list jobs across allocations unless the user supplied --flux-allocation.
         allocation = self.remote_args.flux_allocation if scheduler == 'flux' else None
+        if scheduler == 'unknown':
+            return []
         if scheduler == 'flux' or self.remote.client.flux_allocation:
             self._use_flux_instance(allocation)
 

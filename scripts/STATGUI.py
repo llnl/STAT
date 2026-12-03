@@ -191,7 +191,7 @@ class RunningJobPicker:
 
         def edit_job(entry):
             """Clear the previous attach target when the job ID changes."""
-            if self.job_picker_scheduler():
+            if self.picker_scheduler:
                 self.clear_launcher(frame)
                 if self.running_jobs.get_active_id() != entry.get_text().strip():
                     self.running_jobs.set_active(-1)
@@ -202,14 +202,18 @@ class RunningJobPicker:
                 self.jobid_entry.set_text(combo.get_active_id())
                 self.on_update_job_id(combo, frame, dialog, self.jobid_entry)
 
-        def change_scheduler(combo):
-            """Clear the old job and show the job list or process search for the new scheduler."""
+        def reload_jobs(widget):
+            """Refresh scheduler detection and discard the previous job when the scheduler changes."""
+            combo = self.combo_boxes['Resource Manager']
             self.options['Resource Manager'] = combo.get_active_text()
-            self.options['Job ID'] = ''
-            self.jobid_entry.set_text('')
+            previous = self.picker_scheduler
+            self.picker_scheduler = self.job_picker_scheduler()
+            if widget is combo or previous != self.picker_scheduler:
+                self.options['Job ID'] = ''
+                self.jobid_entry.set_text('')
 
-            row.set_visible(bool(self.job_picker_scheduler()))
-            if self.job_picker_scheduler():
+            row.set_visible(bool(self.picker_scheduler))
+            if self.picker_scheduler:
                 self.refresh_jobs(frame, dialog)
             else:
                 # other local resource managers use the existing process search.
@@ -219,10 +223,10 @@ class RunningJobPicker:
 
         self.jobid_entry.connect('changed', edit_job)
         self.running_jobs.connect('changed', select_job)
-        refresh.connect('clicked', lambda w: self.refresh_jobs(frame, dialog))
-        self.combo_boxes['Resource Manager'].connect('changed', change_scheduler)
+        refresh.connect('clicked', reload_jobs)
+        self.combo_boxes['Resource Manager'].connect('changed', reload_jobs)
 
-        if self.job_picker_scheduler():
+        if self.picker_scheduler:
             self.refresh_jobs(frame, dialog, initial=True)
         else:
             row.hide()
@@ -231,7 +235,7 @@ class RunningJobPicker:
         """Keep the previous selection if it is still running, otherwise prefer the first batch job."""
         from remote.stat_client_connection import flux_job_key
 
-        scheduler = self.job_picker_scheduler()
+        scheduler = self.picker_scheduler
         previous = self.jobid_entry.get_text().strip()
 
         self.clear_launcher(frame)
@@ -884,7 +888,7 @@ host[1-10,12,15-20];otherhost[30]
         if is_parallel and self.local_slurm_jobid:
             return self.show_local_slurm_launchers(attach_dialog, vbox, my_rsh, listing_filter)
         if HAVE_ATTACH_HELPER and self.options['Job ID'] != '':
-            scheduler = self.job_picker_scheduler() or self.options['Resource Manager']
+            scheduler = self.picker_scheduler or self.options['Resource Manager']
             self.options['Remote Host'], rm_exe, pids = attach_helper.jobid_to_hostname_pid(scheduler, self.options['Job ID'], my_rsh)
             self.options['Job Launcher'] = rm_exe
             if self.options['Remote Host'] == None:
@@ -1041,7 +1045,7 @@ host[1-10,12,15-20];otherhost[30]
     def on_update_job_id(self, w, frame, attach_dialog, entry):
         """Callback to search a job id for resource manager processes."""
         self.options['Resource Manager'] = self.types['Resource Manager'][self.combo_boxes['Resource Manager'].get_active()]
-        scheduler = self.job_picker_scheduler()
+        scheduler = self.picker_scheduler
         if scheduler == 'Flux':
             self.select_local_flux_job(entry.get_text().strip(), frame, attach_dialog)
             return
@@ -1089,9 +1093,13 @@ host[1-10,12,15-20];otherhost[30]
     def job_picker_scheduler(self):
         """Choose the scheduler for local job listing or return None."""
         scheduler = self.options['Resource Manager']
-        if scheduler in ('Auto', 'Slurm') and shutil.which('squeue'):
+        if scheduler == 'Auto':
+            from remote.stat_server_helpers import detect_flux_or_slurm
+            detected = detect_flux_or_slurm()
+            return detected.title() if detected else None
+        if scheduler == 'Slurm' and shutil.which('squeue'):
             return 'Slurm'
-        if scheduler in ('Auto', 'Flux') and shutil.which('flux'):
+        if scheduler == 'Flux' and shutil.which('flux'):
             return 'Flux'
         return None
 
@@ -1386,6 +1394,9 @@ host[1-10,12,15-20];otherhost[30]
         if not remote and requested_scheduler in self.types['Resource Manager'] and requested_scheduler != 'Auto':
             self.options['Resource Manager'] = requested_scheduler
 
+        # Reuse the selected scheduler while editing the job ID or selecting a row.
+        self.picker_scheduler = self.job_picker_scheduler()
+
         self.options['PID'] = None
         self.options['Launcher Exe'] = ''
         self.options['Serial PID'] = None
@@ -1424,9 +1435,9 @@ host[1-10,12,15-20];otherhost[30]
         self.hn_expander.add(hbox)
 
         # open hostname search by default when local job discovery is unavailable.
-        self.hn_expander.set_expanded(not remote and not self.job_picker_scheduler())
+        self.hn_expander.set_expanded(not remote and not self.picker_scheduler)
         self.hn_expander.set_sensitive(not remote)
-        self.rm_expander.set_expanded(remote or bool(self.job_picker_scheduler()))
+        self.rm_expander.set_expanded(remote or bool(self.picker_scheduler))
         vbox.pack_start(self.hn_expander, False, False, 0)
 
         # only local attach switches between job and hostname searches; remote attach disables hostname search.
@@ -1654,7 +1665,7 @@ host[1-10,12,15-20];otherhost[30]
                 self.setup_job_picker(rm_box, process_frame, attach_dialog)
 
             # fall back to the process list when the selected scheduler has no job picker.
-            if not self.job_picker_scheduler():
+            if not self.picker_scheduler:
                 self.on_update_process_listing(None, process_frame, attach_dialog, self.filter_entry)
             self.on_update_serial_process_listing(None, serial_process_frame, attach_dialog, self.serial_filter_entry)
 

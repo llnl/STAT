@@ -852,19 +852,16 @@ class StatSessionController(object):
             "supported_backends": list(SUPPORTED_BACKENDS),
             "job_schedulers": [name for name, command in (("slurm", "squeue"), ("flux", "flux"))
                                if shutil.which(command)],
+            "scheduler": attach_helper.detect_flux_or_slurm() or "unknown",
         }
 
     def jobs_list(self, params):
         """List the current user's running jobs for the Attach dialog."""
         scheduler = _str(params, "scheduler", "auto").lower()
-        # only auto checks for available commands, with Flux used when squeue is missing.
         if scheduler == "auto":
-            if shutil.which("squeue"):
-                scheduler = "slurm"
-            elif shutil.which("flux"):
-                scheduler = "flux"
-            else:
-                raise StatRemoteError("job_list_failed", "Neither squeue nor flux was found on the server", "list")
+            scheduler = attach_helper.detect_flux_or_slurm()
+            if scheduler is None:
+                raise StatRemoteError("job_list_failed", "Could not detect Flux or Slurm on the server", "list")
 
         user = pwd.getpwuid(os.geteuid()).pw_name
         try:
