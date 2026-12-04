@@ -2,7 +2,7 @@
 
 /* The footer template uses the same two columns as the Sphinx document. */
 body {
-    --sidebar-size: 14.5rem;
+    --sidebar-size: 12.75rem;
     --divider: #e2e8f0;
     --heading: #17283d;
     --muted: #64748b;
@@ -19,7 +19,7 @@ div.document,
     box-sizing: border-box;
     display: grid;
     grid-template-columns: var(--sidebar-size) minmax(0, 1fr);
-    gap: 3.5rem;
+    gap: 2.75rem;
     width: 100%;
     max-width: 75rem;
     margin: 0 auto;
@@ -204,17 +204,15 @@ div.sphinxsidebar {
     top: 2rem;
     box-sizing: border-box;
     width: auto;
-    max-height: calc(100vh - 4rem);
-    overflow-y: auto;
     margin: 0;
-    padding: 0 1.5rem 1.5rem 0;
+    padding: 0 .75rem .5rem 0;
     border-inline-end: 1px solid var(--divider);
 }
 
 div.sphinxsidebarwrapper { padding: 0; }
 
 div.sphinxsidebar h1.logo {
-    margin: 0 0 1.75rem;
+    margin: 0 0 .75rem;
     font-size: 1.2rem;
     font-weight: 700;
     line-height: 1.45;
@@ -246,6 +244,41 @@ div.sphinxsidebar ul li > a.current {
     font-weight: 650;
 }
 
+.sphinxsidebar .guide-nav {
+    margin-top: .375rem;
+}
+
+.sphinxsidebar .guide-nav h3 {
+    margin: .375rem 0 .075rem .5rem;
+    color: var(--muted);
+    font-size: .825rem;
+    font-weight: 600;
+    letter-spacing: .03em;
+    line-height: 1.25;
+}
+
+.sphinxsidebar .guide-nav ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sphinxsidebar .guide-nav .guide-topics {
+    margin-inline-start: .625rem;
+    padding-inline-start: .25rem;
+    border-inline-start: 1px solid var(--divider);
+}
+
+.sphinxsidebar .guide-nav li.toctree-l1 > a {
+    padding-block: .0625rem;
+    font-size: .925rem;
+    line-height: 1.2;
+}
+
+.sphinxsidebar .guide-nav .guide-standalone {
+    padding-block-start: .25rem;
+}
+
 div.sphinxsidebar ul ul {
     margin: .25rem 0 .5rem .75rem;
     padding-left: .5rem;
@@ -253,13 +286,21 @@ div.sphinxsidebar ul ul {
     list-style: none;
 }
 
+div.sphinxsidebar .search {
+    display: flex;
+}
+
 div.sphinxsidebar input {
-    min-height: 2.25rem;
+    min-height: 2rem;
     border-color: #cbd5e1;
     font-size: .8rem;
 }
 
-div.sphinxsidebar input[type=text] { border-radius: 5px 0 0 5px; }
+div.sphinxsidebar input[type=text] {
+    flex: 1;
+    min-width: 0;
+    border-radius: 5px 0 0 5px;
+}
 div.sphinxsidebar input[type=submit] {
     border-radius: 0 5px 5px 0;
     background: var(--surface);
@@ -302,6 +343,12 @@ div.body p.changelog-version {
 div.body .changelog-version + ul { margin-top: 0; }
 :is(a, input):focus-visible { outline: 2px solid #195b85; outline-offset: 3px; }
 
+@media screen and (min-width: 801px) and (max-height: 62rem) {
+    div.sphinxsidebar {
+        position: static;
+    }
+}
+
 @media screen and (max-width: 800px) {
     div.document,
     .guide-footer-layout {
@@ -316,6 +363,7 @@ div.body .changelog-version + ul { margin-top: 0; }
     div.sphinxsidebar {
         position: static;
         max-height: 280px;
+        overflow-y: auto;
         padding: 0 0 1.5rem;
         border-inline-end: 0;
         border-bottom: 1px solid var(--divider);
