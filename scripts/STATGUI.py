@@ -222,7 +222,7 @@ class RunningJobPicker:
                 self.on_update_process_listing(None, frame, dialog, self.filter_entry)
 
         self.jobid_entry.connect('changed', edit_job)
-        self.running_jobs.connect('changed', select_job)
+        self.running_jobs_changed = self.running_jobs.connect('changed', select_job)
         refresh.connect('clicked', reload_jobs)
         self.combo_boxes['Resource Manager'].connect('changed', reload_jobs)
 
@@ -231,12 +231,17 @@ class RunningJobPicker:
         else:
             row.hide()
 
+    def select_job_row(self, key):
+        """Reflect a resolved target in the dropdown without repeating the lookup."""
+        with gobject.signal_handler_block(self.running_jobs, self.running_jobs_changed):
+            self.running_jobs.set_active_id(key)
+
     def refresh_jobs(self, frame, dialog, initial=False):
         """Keep the previous selection if it is still running, otherwise prefer the first batch job."""
         from remote.stat_client_connection import flux_job_key
 
         scheduler = self.picker_scheduler
-        previous = self.jobid_entry.get_text().strip()
+        previous = self.running_jobs.get_active_id() or self.jobid_entry.get_text().strip()
 
         self.clear_launcher(frame)
         frame.set_label('Selected Flux Job' if scheduler == 'Flux' else 'Current Process List')
@@ -245,16 +250,20 @@ class RunningJobPicker:
 
         dialog.set_sensitive(False)
         try:
-            rows = self._list_running_jobs(scheduler.lower())
+            if scheduler == 'Slurm':
+                rows = self._list_slurm_steps()
+                for step in rows:
+                    key = step['id']
+                    self.running_jobs.append(key, '  '.join((key, step['name'], step['nodes'])))
+            else:
+                rows = self._list_running_jobs(scheduler.lower())
+                for job in sorted(rows, key=lambda job: not job.get('is_batch', True)):
+                    key = job['jobid']
+                    if scheduler == 'Flux':
+                        key = flux_job_key(job)
+                        self.flux_rows[key] = job
 
-            # list batch jobs first and include the Flux allocation ID to distinguish jobs with the same ID.
-            for job in sorted(rows, key=lambda job: not job.get('is_batch', True)):
-                key = job['jobid']
-                if scheduler == 'Flux':
-                    key = flux_job_key(job)
-                    self.flux_rows[key] = job
-
-                self.running_jobs.append(key, '  '.join((key, job['name'], job['nodelist'])))
+                    self.running_jobs.append(key, '  '.join((key, job['name'], job['nodelist'])))
         except Exception as exc:
             # older remote servers can attach to an explicit Flux target even if listing fails.
             if scheduler == 'Flux' and getattr(self.remote_args, 'flux_allocation', None) and previous:
@@ -273,7 +282,10 @@ class RunningJobPicker:
         if initial and previous:
             self.on_update_job_id(None, frame, dialog, self.jobid_entry)
         elif rows:
-            self.running_jobs.set_active(0)
+            first = 0
+            if scheduler == 'Slurm':
+                first = next((index for index, step in enumerate(rows) if step['pid'] is not None), 0)
+            self.running_jobs.set_active(first)
         else:
             self.jobid_entry.set_text('')
             self.show_job_status(frame, 'No running %s jobs.' % scheduler)
@@ -1053,7 +1065,7 @@ host[1-10,12,15-20];otherhost[30]
         if scheduler == 'Slurm':
             self.clear_launcher(frame)
             frame.set_label('Job Steps')
-            self.local_slurm_jobid = entry.get_text().strip()
+            self.local_slurm_jobid = entry.get_text().strip().partition('.')[0]
             self.options['Job ID'] = ''
         else:
             self.options['Job ID'] = entry.get_text()
@@ -1062,16 +1074,14 @@ host[1-10,12,15-20];otherhost[30]
 
     def show_local_slurm_steps(self, dialog, box):
         """Show workload steps and save the selected step's launcher for Attach."""
-        from remote.stat_server_slurm import list_slurm_steps
-
         self.select_slurm_step(None)
         try:
-            steps = list_slurm_steps(self.local_slurm_jobid)
+            steps = self._list_slurm_steps(self.local_slurm_jobid)
         except RuntimeError as exc:
             show_error_dialog('Cannot list Slurm job steps: %s' % exc, dialog)
             return
 
-        self.pack_slurm_steps(dialog, box, steps)
+        self.show_slurm_step_details(dialog, box, steps)
 
     def select_slurm_step(self, step):
         """Store the launcher host and PID for the selected step."""
@@ -1095,77 +1105,50 @@ host[1-10,12,15-20];otherhost[30]
 
         return slurm_step_command(step, self.options['Remote Host Shell'])
 
-    def pack_slurm_steps(self, dialog, box, steps):
-        """Show step radios beside one details panel shared by all steps."""
+    def show_slurm_step_details(self, dialog, box, steps):
+        """Display the chosen step and record its launcher for Attach."""
         from remote.stat_client_connection import StatRemoteClientError
 
-        if not steps:
-            box.pack_start(gtk.Label(label='No running application steps.'), False, False, 0)
+        _, _, requested_step = self.jobid_entry.get_text().strip().partition('.')
+        if requested_step:
+            step = next((row for row in steps if row['id'].partition('.')[2] == requested_step), None)
+        else:
+            step = next((row for row in steps if row['pid'] is not None), None)
+        if step is None:
+            box.pack_start(gtk.Label(label='No matching running application step with a launcher.'), False, False, 0)
             return
 
-        columns = gtk.HBox(spacing=8)
-        choices = gtk.VBox(spacing=0)
-        details = gtk.VBox()
-        columns.pack_start(choices, False, False, 0)
-        columns.pack_start(details, True, True, 0)
-        box.pack_start(columns, False, False, 0)
-
-        def show_step(button, step):
-            if not button.get_active():
-                return
-
-            # Keep Attach disabled while the command is fetched for the new selection.
+        selected = step if step['pid'] is not None else None
+        command = 'Launcher unavailable'
+        if selected is not None:
             enabled = dialog.get_sensitive()
             dialog.set_sensitive(False)
-            selected = step
             try:
-                command = self.get_slurm_step_command(step)
+                command = self.get_slurm_step_command(step) or 'Unavailable'
             except Exception as exc:
                 # Attach rechecks the launcher. Only a confirmed stale target clears the selection.
                 command = 'Unavailable: %s' % exc
-                if (isinstance(exc, StatRemoteClientError) and
-                        exc.error.get('code') == 'launcher_unavailable'):
+                if isinstance(exc, StatRemoteClientError) and exc.error.get('code') == 'launcher_unavailable':
                     selected = None
             finally:
                 dialog.set_sensitive(enabled)
 
-            self.select_slurm_step(selected)
+        self.select_slurm_step(selected)
+        self.select_job_row(step['id'])
+        fields = [
+            ('JobId', step['id'].partition('.')[0]),
+            ('Name', step['name'] or '—'),
+            ('NodeList', step['nodes'] or '—'),
+            ('NumTasks', step['tasks'] or '?'),
+            ('Command', command),
+        ]
+        box.pack_start(self.job_details_grid(fields), False, False, 0)
 
-            for previous_details in details.get_children():
-                details.remove(previous_details)
+    def _list_slurm_steps(self, jobid=None):
+        """Query running Slurm steps through the local scheduler."""
+        from remote.stat_server_slurm import list_slurm_steps
 
-            fields = [
-                ('JobId', step['id'].partition('.')[0]),
-                ('Name', step['name'] or '—'),
-                ('NodeList', step['nodes'] or '—'),
-                ('NumTasks', step['tasks'] or '?'),
-                ('Command', command or 'Unavailable'),
-            ]
-            summary = self.job_details_grid(fields)
-            # Align the first details row with the step radio label.
-            summary.set_margin_top(3)
-            details.pack_start(summary, False, False, 0)
-            summary.show_all()
-
-        first_radio = None
-        first_step = None
-        for step in steps:
-            if step['pid'] is None:
-                label = gtk.Label(label=step['id'], xalign=0)
-                label.get_style_context().add_class('dim-label')
-                label.set_tooltip_text('Launcher unavailable')
-                choices.pack_start(label, False, False, 0)
-                continue
-
-            radio = gtk_wrap_new_with_label_from_widget(first_radio, step['id'])
-            choices.pack_start(radio, False, False, 0)
-            radio.connect('toggled', show_step, step)
-            if first_radio is None:
-                first_radio, first_step = radio, step
-
-        # GTK activates the first radio before the toggled handler is connected.
-        if first_radio is not None:
-            show_step(first_radio, first_step)
+        return list_slurm_steps(jobid)
 
     def job_picker_scheduler(self):
         """Choose the scheduler for local job listing or return None."""
@@ -1260,6 +1243,9 @@ host[1-10,12,15-20];otherhost[30]
 
     def show_flux_job(self, frame, job, allocation):
         """Display the selected Flux job in the Attach dialog."""
+        from remote.stat_client_connection import flux_job_key
+
+        self.select_job_row(flux_job_key(job))
         # Flux starts the debugger on Attach, so show the job details until a launcher PID exists.
         app = job['jobid']
         if job.get('name'):
@@ -1306,8 +1292,8 @@ host[1-10,12,15-20];otherhost[30]
 
     def on_update_remote_host(self, w, frame, attach_dialog, entry):
         """Callback to search a remote host for processes."""
-        self.local_slurm_jobid = None
-        self.slurm_step_id = None
+        self.clear_launcher(frame)
+        self.options['Job ID'] = ''
         self.options['Remote Host'] = entry.get_text()
         entry.set_text(self.options['Remote Host'])
         self.on_update_process_listing(w, frame, attach_dialog, self.filter_entry)
@@ -1523,9 +1509,9 @@ host[1-10,12,15-20];otherhost[30]
         hbox = gtk.HBox()
         self.jobid_entry = self.pack_entry_and_button(self.options['Job ID'], self.on_update_job_id, process_frame, attach_dialog, "Search for Job", hbox, True, True, 0)
         hbox.pack_start(gtk.VSeparator(), False, False, 5)
-        self.pack_combo_box(hbox, 'Resource Manager')
+        self.pack_combo_box(hbox, 'Resource Manager', label_text='Resource Manager')
 
-        # the job picker inserts its Running Jobs row above the manual Job ID search.
+        # The job picker inserts its Running Jobs row above the manual Job ID search.
         rm_box = gtk.VBox()
         rm_box.pack_start(hbox, False, False, 0)
         self.rm_expander.add(rm_box)
@@ -1542,17 +1528,34 @@ host[1-10,12,15-20];otherhost[30]
         self.rm_expander.set_expanded(remote or bool(self.picker_scheduler))
         vbox.pack_start(self.hn_expander, False, False, 0)
 
-        # only local attach switches between job and hostname searches; remote attach disables hostname search.
         if not remote:
-            self.rm_expander.connect("activate", lambda w: self.hn_expander.set_expanded(self.rm_expander.get_expanded()))
-            self.hn_expander.connect("activate", lambda w: self.rm_expander.set_expanded(self.hn_expander.get_expanded()))
+            def switch_search(expander):
+                # Replace the target list when the other search mode opens.
+                job_search = expander.get_expanded()
+                if expander is self.hn_expander:
+                    job_search = not job_search
+                self.rm_expander.set_expanded(job_search)
+                self.hn_expander.set_expanded(not job_search)
 
-        vbox.pack_start(gtk.HSeparator(), False, False, 0)
+                if job_search:
+                    if self.jobid_entry.get_text().strip():
+                        self.on_update_job_id(expander, process_frame, attach_dialog, self.jobid_entry)
+                    else:
+                        self.clear_launcher(process_frame)
+                        process_frame.set_label('Current Process List')
+                else:
+                    self.on_update_remote_host(expander, process_frame, attach_dialog, self.rh_entry)
+
+            self.rm_expander.connect_after("activate", switch_search)
+            self.hn_expander.connect_after("activate", switch_search)
+
         hbox = gtk.HBox()
-        self.pack_combo_box(hbox, 'Remote Host Shell')
+        self.pack_combo_box(hbox, 'Remote Host Shell', label_text='Remote Host Shell')
         hbox.set_sensitive(not remote)
         vbox.pack_start(hbox, False, False, 0)
 
+        # Give the shared results pane a visible boundary below both search modes.
+        vbox.pack_start(gtk.HSeparator(), False, False, 6)
         vbox.pack_start(process_frame, True, True, 0)
         self.pack_check_button(vbox, 'Filter Full Command Line', False, False, 5)
         hbox = gtk.HBox()

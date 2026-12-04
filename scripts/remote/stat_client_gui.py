@@ -421,6 +421,11 @@ class RemoteGUI:
         params = {'scheduler': scheduler, 'recursive': not allocation}
         return self._run('Refreshing jobs…', self.remote.request, 'jobs.list', params)['jobs']
 
+    def _list_slurm_steps(self, jobid=None):
+        """Query running Slurm steps through Remote Connect."""
+        params = {'jobid': jobid} if jobid is not None else {}
+        return self._run('Listing job steps…', self.remote.request, 'jobs.steps', params)['steps']
+
     def on_update_job_id(self, widget, frame, dialog, entry):
         """Look up the job entered in the Attach dialog through the remote connection."""
         self.on_update_process_listing(widget, frame, dialog)
@@ -453,9 +458,9 @@ class RemoteGUI:
             frame.set_label('Job Steps')
 
             try:
-                result = self._run('Listing job steps…', self.remote.request, 'jobs.steps', {'jobid': jobid})
+                steps = self._list_slurm_steps(jobid.partition('.')[0])
                 box = gtk.VBox()
-                self.pack_slurm_steps(dialog, box, result['steps'])
+                self.show_slurm_step_details(dialog, box, steps)
                 frame.add(box)
                 box.show_all()
             except Exception as exc:
@@ -537,7 +542,7 @@ class RemoteGUI:
 
     def get_slurm_step_command(self, step):
         """Ask the server for the selected Slurm launcher's command."""
-        params = {'jobid': self.jobid_entry.get_text().strip(), 'step_id': step['id']}
+        params = {'jobid': self.jobid_entry.get_text().strip().partition('.')[0], 'step_id': step['id']}
         return self._run('Reading launcher command…', self.remote.request, 'jobs.step_command', params)['command']
 
     def select_slurm_step(self, step):
@@ -585,7 +590,7 @@ class RemoteGUI:
             if jobid and self.options['Resource Manager'] == 'Flux':
                 self._use_flux_instance(self.flux_target[0])
             elif jobid and self.options['Resource Manager'] == 'Slurm':
-                self.prepare_slurm_launcher(jobid, target['remote_host'], target['pid'])
+                self.prepare_slurm_launcher(jobid.partition('.')[0], target['remote_host'], target['pid'])
 
             params = self.get_remote_params()
             if params['backend'] == 'gdb' and self.options['GDB Path'].strip():

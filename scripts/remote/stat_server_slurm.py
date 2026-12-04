@@ -100,14 +100,17 @@ def list_slurm_jobs(user=None):
     return jobs
 
 
-def list_slurm_steps(jobid):
-    """Query running application steps on this host."""
+def list_slurm_steps(jobid=None, user=None):
+    """Query one allocation or list running application steps owned by the user."""
 
     def run_command(command):
         return subprocess.run(['sh', '-c', command], capture_output=True, text=True, timeout=10)
 
     try:
-        return SlurmJobDiscovery(run_command).list_steps(jobid)
+        discovery = SlurmJobDiscovery(run_command)
+        if jobid is not None:
+            return discovery.list_steps(jobid)
+        return discovery._running_steps(user=user or getpass.getuser())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError('Cannot query Slurm job steps: %s' % exc) from exc
 
@@ -259,26 +262,34 @@ class SlurmJobDiscovery(object):
         return host, [process for process in launchers
                       if process_jobs.get(process['pid']) in accepted_jobs]
 
-    def _running_steps(self, jobid, job_alias):
+    def _running_steps(self, jobid=None, job_alias=None, user=None):
         """Parse application steps and their launcher addresses from scontrol."""
-        result = self.run('scontrol --json show step %s' % shlex.quote(jobid))
+        command = 'scontrol --json show step'
+        target = 'job %s' % jobid if jobid is not None else 'user %s' % user
+        if jobid is not None:
+            command += ' ' + shlex.quote(jobid)
+        result = self.run(command)
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or
-                               'Could not inspect steps for job %s' % jobid)
+                               'Could not inspect steps for %s' % target)
 
         try:
             records = json.loads(result.stdout)['steps']
             if not isinstance(records, list):
                 raise ValueError('expected a list of steps')
         except (ValueError, TypeError, KeyError) as exc:
-            raise RuntimeError('Invalid scontrol JSON for job %s: %s' % (jobid, exc)) from exc
+            raise RuntimeError('Invalid scontrol JSON for %s: %s' % (target, exc)) from exc
 
         steps = []
         for record in records:
             stepid = record['id']
             parent, _, step = stepid.partition('.')
             # Numeric steps are application workloads. Skip batch, extern, and other internal steps.
-            if parent not in (jobid, job_alias) or not re.fullmatch(r'[0-9]+(?:\+[0-9]+)?', step):
+            if not re.fullmatch(r'[0-9]+(?:\+[0-9]+)?', step):
+                continue
+            if jobid is not None and parent not in (jobid, job_alias):
+                continue
+            if user is not None and record.get('user') != user:
                 continue
             state = record['state']
             states = [state] if isinstance(state, str) else state

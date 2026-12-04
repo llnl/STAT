@@ -876,12 +876,15 @@ class StatSessionController(object):
         return {"jobs": jobs}
 
     def jobs_steps(self, params):
-        """List the running Slurm application steps in one job."""
+        """List running Slurm steps for a job or the current user."""
         from remote.stat_server_slurm import list_slurm_steps
 
         jobid = _str(params, "jobid")
         try:
-            return {"steps": list_slurm_steps(jobid)}
+            if jobid:
+                return {"steps": list_slurm_steps(jobid)}
+            user = pwd.getpwuid(os.geteuid()).pw_name
+            return {"steps": list_slurm_steps(user=user)}
         except RuntimeError as exc:
             raise StatRemoteError("job_steps_failed", str(exc), "list", {"jobid": jobid}) from exc
 
