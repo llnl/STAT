@@ -112,9 +112,12 @@ STAT installation directory specified by `--remote-prefix` on the cluster.
 
 If you open the standalone GUI without an SSH login, **Attach** prompts you to restart it with the command above.
 
-With `--remote-login`, the **Attach** dialog lists the user's running jobs. The server checks for `squeue` and `flux` commands
-in its environment to detect shceduler. One can explicitly pass `--scheduler flux or slurm` or switch **Specify Resource Manager**
-in the dialog.
+With `--remote-login`, the **Attach** dialog lists running jobs for Flux and Slurm. If only one of `flux` or `squeue` is on
+the server's `PATH`, STAT uses that scheduler. To choose explicitly, start the GUI with `--scheduler flux` or `--scheduler slurm`.
+
+For LSF or ALPS, the Remote Connect CLI can attach to a known job ID with `sample-job JOBID --scheduler lsf` or
+`sample-job JOBID --scheduler alps`. If you know the launcher PID, the GUI can also attach directly on the launcher's
+host with `-a JOB_LAUNCHER_PID`.
 
 For Slurm, choose a job or enter its ID and click **Search for Job**. The **Current Process List** shows launcher PIDs
 and commands on the resolved host. Select the launcher, choose the backend on **Sample Options**, and click **Attach**.
@@ -167,7 +170,8 @@ stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat --list-j
 stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux
 ```
 
-By default, STAT checks for `squeue` on the server and uses Slurm if available. Otherwise, it checks for `flux`.
+By default, STAT uses the available scheduler client. When both are installed, it selects Flux if `flux uptime` succeeds
+and Slurm otherwise.
 You can specify `--scheduler slurm` or `--scheduler flux` to query only that scheduler.
 
 You can also print the same list from `stat-gui` without opening a window.
@@ -202,6 +206,7 @@ The output should look like:
   "git_dirty": true,
   "hostname": "cluster-0629",
   "stat_version": "4.3.0",
+  "scheduler": "slurm",
   "supported_backends": [
     "dyninst",
     "pystack"
@@ -212,6 +217,7 @@ The output should look like:
 
 The command reports the server's hostname, user, supported backends and build version. `git_commit` records the source revision
 and `git_dirty` indicates tracked changes at configure time. Git fields are `"unknown"` when source metadata is unavailable.
+The `scheduler` field reports `flux` or `slurm`. It reports `"unknown"` when neither scheduler is detected.
 
 Commands print JSON results on standard output and diagnostics on standard error. An error response contains `ok: false` and
 an `error` object; the command exits with a nonzero status.
@@ -334,10 +340,13 @@ stat-remote-cl --remote-login user@login-host \
 Replace `JOBID` with your job ID. STAT resolves the launcher through its resource-manager helper; you do not need to supply
 rank PIDs or call discovery commands first.
 
-`sample-job JOBID --scheduler slurm` selects Slurm explicitly. The default `--scheduler auto` detects available launcher
-commands on the server and requires explicit selection when detection is missing or ambiguous. Job IDs remain strings.
-Schedulers like `lsf` and `alps` reuse STAT's existing helpers and have not been cluster-tested here.
-The GUI can list Slurm and Flux jobs.
+By default, `sample-job` uses the scheduler it detects on the server. If only `squeue` or only `flux` is on the server's
+`PATH`, STAT uses Slurm or Flux, respectively. If both are available, STAT runs `flux uptime` and selects Flux on success
+or Slurm otherwise. To use Slurm directly, pass `--scheduler slurm`.
+
+If neither command is available, STAT can still resolve a job ID when exactly one supported launcher (`srun`, `jsrun`, or
+`aprun`) is on the server's `PATH`. For LSF or ALPS, you can also choose the resolver explicitly with `--scheduler lsf` or
+`--scheduler alps`. These two schedulers have not yet been tested with Remote Connect.
 
 This run sampled four ranks across two Slurm nodes.
 

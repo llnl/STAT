@@ -25,9 +25,8 @@ Sampling options include --samples, --with-threads, --sample-type and
 --trace-frequency for the run time between snapshots in milliseconds. Advanced controls are --num-retries, --retry-freq
 (delay in microseconds) and --max-threads-per-daemon.
 
-sample-job defaults to --scheduler auto. The server requires exactly one of
-the Slurm, LSF or ALPS launchers on its PATH for auto selection. Explicitly
-select the scheduler if detection is ambiguous. Flux jobs require --scheduler flux.
+sample-job defaults to --scheduler auto. When both flux and squeue are available, the server selects Flux
+if flux uptime succeeds and Slurm otherwise. Use --scheduler to choose explicitly.
 
 Examples using the installed CLI:
     stat-remote-cl --remote-login user@cluster status
@@ -325,7 +324,7 @@ def run_command(args, parser):
 
         client.ensure_remote_server()
         if args.command == "status":
-            print_json(client.request("health"))
+            print_json(client.remote_health)
         elif args.command in ("sample-job", "sample-process"):
             if args.cuda_quick and not client.remote_health.get("cuda_quick"):
                 parser.error("the remote server does not support --cuda-quick")
@@ -334,7 +333,16 @@ def run_command(args, parser):
                 parser.error("--samples must be positive")
 
             if args.command == "sample-job":
-                if args.scheduler == "flux" and not args.flux_allocation and "job_schedulers" in client.remote_health:
+                scheduler = args.scheduler
+                if scheduler == "auto":
+                    detected = client.remote_health.get("scheduler")
+                    if args.flux_allocation:
+                        scheduler = "flux"
+                    elif detected in ("flux", "slurm"):
+                        scheduler = detected
+
+                # Discover the owning allocation before attaching to a nested Flux job.
+                if scheduler == "flux" and not args.flux_allocation:
                     rows = client.request("jobs.list", {"scheduler": "flux"})["jobs"]
                     job = resolve_flux_job(rows, args.jobid)
                     allocation, args.jobid = job.get('allocation'), job['jobid']
@@ -345,7 +353,7 @@ def run_command(args, parser):
                         client = build_client(args)
                         client.ensure_remote_server()
 
-                params.update({"mode": "jobid", "jobid": args.jobid, "scheduler": args.scheduler})
+                params.update({"mode": "jobid", "jobid": args.jobid, "scheduler": scheduler})
             elif args.pid <= 0:
                 parser.error("pid must be positive")
             elif args.serial:
