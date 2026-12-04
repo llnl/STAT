@@ -119,8 +119,9 @@ For LSF or ALPS, the Remote Connect CLI can attach to a known job ID with `sampl
 `sample-job JOBID --scheduler alps`. If you know the launcher PID, the GUI can also attach directly on the launcher's
 host with `-a JOB_LAUNCHER_PID`.
 
-For Slurm, choose a job or enter its ID and click **Search for Job**. The **Current Process List** shows launcher PIDs
-and commands on the resolved host. Select the launcher, choose the backend on **Sample Options**, and click **Attach**.
+For Slurm, choose a job from **Running Jobs** or look it up by ID. **Job Steps** lists the running step IDs on the left
+and shows the selected step's `JobId`, `Name`, `NodeList`, `NumTasks`, and launcher command on the right. STAT selects
+the first attachable step by default. Step discovery requires `scontrol --json show step` on the cluster.
 
 The main window and Attach dialog show the SSH login and the current operation while a request is running.
 The status returns to **Ready** when the request finishes, or **Disconnected** if the SSH connection closes.

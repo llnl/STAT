@@ -875,6 +875,34 @@ class StatSessionController(object):
             raise StatRemoteError("job_list_failed", str(exc), "list") from exc
         return {"jobs": jobs}
 
+    def jobs_steps(self, params):
+        """List the running Slurm application steps in one job."""
+        from remote.stat_server_slurm import list_slurm_steps
+
+        jobid = _str(params, "jobid")
+        try:
+            return {"steps": list_slurm_steps(jobid)}
+        except RuntimeError as exc:
+            raise StatRemoteError("job_steps_failed", str(exc), "list", {"jobid": jobid}) from exc
+
+    def jobs_step_command(self, params):
+        """Read one launcher's command after checking that its step still exists."""
+        step_id = _str(params, "step_id")
+        if not step_id:
+            raise StatRemoteError("invalid_params", "step_id is required", "resolve")
+
+        steps = self.jobs_steps(params)["steps"]
+        step = next((step for step in steps if step["id"] == step_id), None)
+
+        # Both cases tell the GUI to clear the selected launcher.
+        if step is None or step["pid"] is None:
+            raise StatRemoteError(
+                "launcher_unavailable", "Slurm step %s has no running launcher. Refresh the job steps." % step_id,
+                "resolve",
+            )
+
+        return {"command": attach_helper.slurm_step_command(step)}
+
     def jobs_resolve(self, params):
         """Resolve a scheduler job into launcher host, PIDs and command lines."""
         jobid = _str(params, "jobid")
@@ -976,6 +1004,10 @@ class StatSessionController(object):
             return self.health()
         if method == "jobs.list":
             return self.jobs_list(params)
+        if method == "jobs.steps":
+            return self.jobs_steps(params)
+        if method == "jobs.step_command":
+            return self.jobs_step_command(params)
         if method == "jobs.resolve":
             return self.jobs_resolve(params)
         if method == "sessions.attach":

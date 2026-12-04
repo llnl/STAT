@@ -321,6 +321,7 @@ class STATGUI(RunningJobPicker, STATDotWindow):
         self.STAT = STAT_FrontEnd() if not remote_requested else None
         self.remote_args = args
         self.local_slurm_jobid = None
+        self.slurm_step_id = None
         self.local_flux_target = None
         self.local_flux_helper = None
         self.original_flux_uri = None
@@ -886,7 +887,7 @@ host[1-10,12,15-20];otherhost[30]
         if listing_filter is not None:
             filter_compiled_re = re.compile(listing_filter.get_text())
         if is_parallel and self.local_slurm_jobid:
-            return self.show_local_slurm_launchers(attach_dialog, vbox, my_rsh, listing_filter)
+            return self.show_local_slurm_steps(attach_dialog, vbox)
         if HAVE_ATTACH_HELPER and self.options['Job ID'] != '':
             scheduler = self.picker_scheduler or self.options['Resource Manager']
             self.options['Remote Host'], rm_exe, pids = attach_helper.jobid_to_hostname_pid(scheduler, self.options['Job ID'], my_rsh)
@@ -1014,7 +1015,7 @@ host[1-10,12,15-20];otherhost[30]
         """Replace the previous target display with the current list of parallel launchers."""
         if frame.get_label() == 'Selected Flux Job':
             self.clear_launcher(frame)
-            frame.set_label('Current Process List')
+        frame.set_label('Job Steps' if self.local_slurm_jobid else 'Current Process List')
         vbox = gtk.VBox()
         self._on_update_process_listing2(attach_dialog, listing_filter, vbox, True)
         try:
@@ -1050,6 +1051,8 @@ host[1-10,12,15-20];otherhost[30]
             self.select_local_flux_job(entry.get_text().strip(), frame, attach_dialog)
             return
         if scheduler == 'Slurm':
+            self.clear_launcher(frame)
+            frame.set_label('Job Steps')
             self.local_slurm_jobid = entry.get_text().strip()
             self.options['Job ID'] = ''
         else:
@@ -1057,38 +1060,112 @@ host[1-10,12,15-20];otherhost[30]
         self.on_update_process_listing(w, frame, attach_dialog, None)
 
 
-    def show_local_slurm_launchers(self, dialog, box, shell, listing_filter):
-        """Resolve the selected Slurm job first so other jobs on the same host are excluded."""
-        from remote.stat_server_helpers import get_remote_process_details, jobid_to_hostname_pid
+    def show_local_slurm_steps(self, dialog, box):
+        """Show workload steps and save the selected step's launcher for Attach."""
+        from remote.stat_server_slurm import list_slurm_steps
 
-        self.options['PID'] = None
-        self.options['Launcher Exe'] = ''
-        jobid = self.local_slurm_jobid
-
+        self.select_slurm_step(None)
         try:
-            host, executable, pids = jobid_to_hostname_pid('slurm', jobid, shell)
-            # fetch command lines for this job's launcher PIDs so the user can tell them apart in the list.
-            details = get_remote_process_details(shell, host, pids)
+            steps = list_slurm_steps(self.local_slurm_jobid)
         except RuntimeError as exc:
-            show_error_dialog(str(exc), dialog)
-            return False
+            show_error_dialog('Cannot list Slurm job steps: %s' % exc, dialog)
+            return
 
-        processes = [(row['pid'], row['command_line']) for row in details if row['command_line'].strip()]
-        if not processes:
-            show_error_dialog('No running launcher found for Slurm job %s.' % jobid, dialog)
-            return False
+        self.pack_slurm_steps(dialog, box, steps)
 
-        self.options['Remote Host'] = host
-        self.options['Job Launcher'] = executable
-        self.rh_entry.set_text(host)
+    def select_slurm_step(self, step):
+        """Store the launcher host and PID for the selected step."""
+        self.slurm_step_id = step['id'] if step else None
+        self.options['PID'] = step['pid'] if step else None
+        self.options['Launcher Exe'] = 'srun' if step else ''
+        if step:
+            self.options['Job Launcher'] = 'srun'
+            self.options['Remote Host'] = step['host']
+            self.rh_entry.set_text(step['host'])
 
-        if listing_filter is not None:
-            pattern = re.compile(listing_filter.get_text())
-            full_command = self.options['Filter Full Command Line']
-            processes = [(pid, cmd) for pid, cmd in processes
-                         if pattern.search(cmd if full_command else cmd.split()[0])]
+    def check_slurm_step(self, steps, host, pid):
+        """Refuse to attach if the selected step has ended or its launcher has changed."""
+        selected_launcher = (self.slurm_step_id, host, pid)
+        if not any((step['id'], step['host'], step['pid']) == selected_launcher for step in steps):
+            raise RuntimeError('The selected Slurm step changed or ended. Refresh the job steps.')
 
-        self.pack_process_list(box, processes, True)
+    def get_slurm_step_command(self, step):
+        """Read the selected step's launcher command through the configured shell."""
+        from remote.stat_server_helpers import slurm_step_command
+
+        return slurm_step_command(step, self.options['Remote Host Shell'])
+
+    def pack_slurm_steps(self, dialog, box, steps):
+        """Show step radios beside one details panel shared by all steps."""
+        from remote.stat_client_connection import StatRemoteClientError
+
+        if not steps:
+            box.pack_start(gtk.Label(label='No running application steps.'), False, False, 0)
+            return
+
+        columns = gtk.HBox(spacing=8)
+        choices = gtk.VBox(spacing=0)
+        details = gtk.VBox()
+        columns.pack_start(choices, False, False, 0)
+        columns.pack_start(details, True, True, 0)
+        box.pack_start(columns, False, False, 0)
+
+        def show_step(button, step):
+            if not button.get_active():
+                return
+
+            # Keep Attach disabled while the command is fetched for the new selection.
+            enabled = dialog.get_sensitive()
+            dialog.set_sensitive(False)
+            selected = step
+            try:
+                command = self.get_slurm_step_command(step)
+            except Exception as exc:
+                # Attach rechecks the launcher. Only a confirmed stale target clears the selection.
+                command = 'Unavailable: %s' % exc
+                if (isinstance(exc, StatRemoteClientError) and
+                        exc.error.get('code') == 'launcher_unavailable'):
+                    selected = None
+            finally:
+                dialog.set_sensitive(enabled)
+
+            self.select_slurm_step(selected)
+
+            for previous_details in details.get_children():
+                details.remove(previous_details)
+
+            fields = [
+                ('JobId', step['id'].partition('.')[0]),
+                ('Name', step['name'] or '—'),
+                ('NodeList', step['nodes'] or '—'),
+                ('NumTasks', step['tasks'] or '?'),
+                ('Command', command or 'Unavailable'),
+            ]
+            summary = self.job_details_grid(fields)
+            # Align the first details row with the step radio label.
+            summary.set_margin_top(3)
+            details.pack_start(summary, False, False, 0)
+            summary.show_all()
+
+        first_radio = None
+        first_step = None
+        for step in steps:
+            if step['pid'] is None:
+                label = gtk.Label(label=step['id'], xalign=0)
+                label.get_style_context().add_class('dim-label')
+                label.set_tooltip_text('Launcher unavailable')
+                choices.pack_start(label, False, False, 0)
+                continue
+
+            radio = gtk_wrap_new_with_label_from_widget(first_radio, step['id'])
+            choices.pack_start(radio, False, False, 0)
+            radio.connect('toggled', show_step, step)
+            if first_radio is None:
+                first_radio, first_step = radio, step
+
+        # GTK activates the first radio before the toggled handler is connected.
+        if first_radio is not None:
+            show_step(first_radio, first_step)
 
     def job_picker_scheduler(self):
         """Choose the scheduler for local job listing or return None."""
@@ -1129,6 +1206,7 @@ host[1-10,12,15-20];otherhost[30]
     def clear_launcher(self, frame):
         """Discard the selected job and launcher PID, and clear the target shown in the dialog."""
         self.local_slurm_jobid = None
+        self.slurm_step_id = None
         self.local_flux_target = None
         self.options['PID'] = None
         child = frame.get_child()
@@ -1194,19 +1272,42 @@ host[1-10,12,15-20];otherhost[30]
             ('Tasks', job.get('ntasks')),
         ]
 
-        grid = gtk.Grid(column_spacing=12, row_spacing=3, margin=6)
-        for index, (title, value) in enumerate(fields):
-            if value is not None and value != '':
-                grid.attach(gtk.Label(label=title, xalign=0), 0, index, 1, 1)
-                grid.attach(gtk.Label(label=str(value), xalign=0, selectable=True), 1, index, 1, 1)
-
+        grid = self.job_details_grid(fields)
         grid.attach(gtk.Label(label="Click Attach to sample this application's ranks.", xalign=0), 0, len(fields), 2, 1)
         frame.add(grid)
         grid.show_all()
 
+    def job_details_grid(self, fields):
+        """Lay out scheduler details as selectable label and value pairs."""
+        from gi.repository import Pango
+
+        grid = gtk.Grid(column_spacing=12, row_spacing=3, margin=6)
+        title_style = Pango.AttrList()
+        title_style.insert(Pango.attr_scale_new(0.9))
+
+        for row, (title, value) in enumerate(fields):
+            if value is None or value == '':
+                continue
+
+            label = gtk.Label(label=title, xalign=0)
+            label.set_attributes(title_style)
+            detail = gtk.Label(label=str(value), xalign=0, selectable=True)
+
+            # Keep the initial dialog compact and let the command expand as it widens.
+            if title == 'Command':
+                detail.set_hexpand(True)
+                detail.set_line_wrap(True)
+                detail.set_max_width_chars(60)
+
+            grid.attach(label, 0, row, 1, 1)
+            grid.attach(detail, 1, row, 1, 1)
+
+        return grid
+
     def on_update_remote_host(self, w, frame, attach_dialog, entry):
         """Callback to search a remote host for processes."""
         self.local_slurm_jobid = None
+        self.slurm_step_id = None
         self.options['Remote Host'] = entry.get_text()
         entry.set_text(self.options['Remote Host'])
         self.on_update_process_listing(w, frame, attach_dialog, self.filter_entry)
@@ -1384,6 +1485,7 @@ host[1-10,12,15-20];otherhost[30]
     def show_attach_dialog(self, remote=False):
         """Open the Attach dialog with job and process controls for the active connection mode."""
         self.local_slurm_jobid = None
+        self.slurm_step_id = None
         self.local_flux_target = None
 
         # local discovery uses commands on this host. Remote discovery uses the server's scheduler list.
@@ -1796,6 +1898,15 @@ host[1-10,12,15-20];otherhost[30]
         if launch or serial:
             # the Launch and Serial Attach tabs supply their own targets. Discard any job selected on the Attach tab.
             self.local_flux_target = None
+        elif self.local_slurm_jobid and self.slurm_step_id:
+            from remote.stat_server_slurm import list_slurm_steps
+
+            try:
+                steps = list_slurm_steps(self.local_slurm_jobid)
+                self.check_slurm_step(steps, self.options['Remote Host'], self.options['PID'])
+            except RuntimeError as exc:
+                show_error_dialog(str(exc), self)
+                return False
         elif self.local_flux_target is not None:
             # native STAT needs the PID of the 'flux job attach --debug' helper for the selected job.
             self.options['PID'] = None
