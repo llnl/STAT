@@ -176,7 +176,10 @@ If you omit `--scheduler`, STAT uses the available scheduler client. When both a
 `flux uptime` succeeds and Slurm otherwise. To query a specific scheduler, combine `--list-jobs` with
 `--scheduler slurm` or `--scheduler flux`.
 
-You can also print the same list from `stat-gui` without opening a window.
+With Slurm, `stat-cl --list-jobs` includes a `steps` array for each job. Each running application step shows its ID, name,
+and launcher address when Slurm provides one. To sample a specific step, pass its `HOST:PID` as the attach target.
+`"launcher": null` means Slurm reported a running step without a usable launcher address. If the job has no running application
+steps, its array is empty. If Slurm cannot provide step details, the job is still listed with `"steps": null`.
 
 ```bash
 stat-gui --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux

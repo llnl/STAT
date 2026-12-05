@@ -100,6 +100,45 @@ def list_slurm_jobs(user=None):
     return jobs
 
 
+def list_slurm_jobs_with_steps(user):
+    """Include launcher addresses and preserve job rows when step details are unavailable."""
+    jobs = list_slurm_jobs(user)
+    if not jobs:
+        return jobs
+
+    try:
+        steps = list_slurm_steps(user=user)
+    except RuntimeError:
+        for job in jobs:
+            job['steps'] = None
+        return jobs
+
+    steps_by_job = {}
+    for step in steps:
+        jobid = step['id'].partition('.')[0]
+        steps_by_job.setdefault(jobid, []).append(step)
+
+    for job in jobs:
+        jobid = job['jobid']
+        job_steps = steps_by_job.get(jobid, [])
+
+        # Slurm can report an array element or heterogeneous component under its numeric job ID.
+        if not job_steps and ('_' in jobid or '+' in jobid):
+            try:
+                job_steps = list_slurm_steps(jobid)
+            except RuntimeError:
+                job['steps'] = None
+                continue
+
+        job['steps'] = [
+            {'id': step['id'], 'name': step['name'],
+             'launcher': f"{step['host']}:{step['pid']}" if step['pid'] is not None else None}
+            for step in job_steps
+        ]
+
+    return jobs
+
+
 def list_slurm_steps(jobid=None, user=None):
     """Query one allocation or list running application steps owned by the user."""
 

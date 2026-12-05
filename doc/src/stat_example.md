@@ -16,8 +16,9 @@ stat-cl --remote-login user@login-host --remote-prefix /opt/stat --attach-job JO
 
 See [Using STAT Remote Connect](../remote-connect.md) for server setup and sampling options.
 
-If the job has multiple launchers, STAT reports their host and PIDs. Choose the step you want to sample and use its
-`HOST:PID` in place of `--attach-job JOBID`.
+If the job has multiple Slurm steps, run `stat-cl --list-jobs` and find the job's `steps` array. Choose the step you
+want to sample and use its `launcher` address (`HOST:PID`) in place of `--attach-job JOBID`. Add `--remote-login` and
+`--remote-prefix` to list jobs through Remote Connect.
 On the login node, STAT needs noninteractive SSH access to the host running the launcher.
 
 For a nested Flux job, pass the application job ID and the outer allocation ID:
