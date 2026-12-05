@@ -266,7 +266,7 @@ StatError_t STAT_BackEnd::update3dNodesAndEdges()
             edgeIdToAttrs_[dst]["sum"] = statMergeEdgeAttr("sum", edgeIdToAttrs_[dst]["sum"], (void *)&countRepEdge->checksum);
             statFreeCountRepEdge(countRepEdge);
         }
-        if (sampleType_ & STAT_SAMPLE_THREADS)
+        if (sampleType_ & STAT_SAMPLE_THREAD_COUNTS)
         {
             countRepEdge = getBitVectorCountRep((StatBitVectorEdge_t *)edgeIdToAttrs3d_[dst]["tbv"], statDummyRelativeRankToAbsoluteRank);
             if (countRepEdge == NULL)
@@ -327,7 +327,7 @@ StatError_t STAT_BackEnd::update2dEdge(int src, int dst, StatBitVectorEdge_t *ed
         statFreeEdgeAttr("pcount", edgeIdToAttrs_[dst]["pcount"]);
         edgeIdToAttrs_[dst]["pcount"] = statCopyEdgeAttr("pcount", &processCount);
     }
-    if (sampleType_ & STAT_SAMPLE_THREADS)
+    if (sampleType_ & STAT_SAMPLE_THREAD_COUNTS)
     {
         newEdge = initializeBitVectorEdge(threadBvLength_);
         if (newEdge == NULL)
@@ -354,7 +354,7 @@ StatError_t STAT_BackEnd::update2dEdge(int src, int dst, StatBitVectorEdge_t *ed
         int64_t tbvsum = countRepEdge->checksum * (myRank_ + 1);
         edgeIdToAttrs_[dst]["tbvsum"] = statMergeEdgeAttr("tbvsum", edgeIdToAttrs_[dst]["tbvsum"], (void *)&tbvsum);
         statFreeCountRepEdge(countRepEdge);
-    } //if (sampleType_ & STAT_SAMPLE_THREADS)
+    }
 
     if (sampleType_ & STAT_SAMPLE_COUNT_REP)
     {
@@ -2215,7 +2215,7 @@ StatError_t STAT_BackEnd::sampleStackTraces(unsigned int nTraces, unsigned int t
                     currentFrame = strtok(NULL, "\n");
                 }
                 Py_DECREF(pValue);
-                if (!(sampleType_ & STAT_SAMPLE_THREADS))
+                if (!(sampleType_ & STAT_SAMPLE_DEVICE_THREADS))
                 {
                     statFreeEdge(edge);
                     Py_DECREF(pArgs);

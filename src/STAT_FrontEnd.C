@@ -2730,7 +2730,7 @@ StatError_t STAT_FrontEnd::receiveStackTraces(bool blocking)
     }
 
     printMsg(STAT_LOG_MESSAGE, __FILE__, __LINE__, "Deserializing graph, byteArrayLen = %d\n", byteArrayLen);
-    if (sampleType & STAT_SAMPLE_THREADS)
+    if (sampleType & STAT_SAMPLE_THREAD_COUNTS)
     {
         gStatBitVectorFunctions->edge_checksum = statCountRepEdgeCheckSum;
         gStatReorderFunctions->edge_checksum = statCountRepEdgeCheckSum;
@@ -2950,7 +2950,7 @@ StatError_t STAT_FrontEnd::receiveStackTraces(bool blocking)
     gStartTime.setTime();
     if (sampleType & STAT_SAMPLE_COUNT_REP)
         graphlibError = graphlib_colorGraphByLeadingEdgeAttr(sortedStackTraces, "sum");
-    else if (sampleType & STAT_SAMPLE_THREADS)
+    else if (sampleType & STAT_SAMPLE_THREAD_COUNTS)
         graphlibError = graphlib_colorGraphByLeadingEdgeAttr(sortedStackTraces, "tbvsum");
     else
         graphlibError = graphlib_colorGraphByLeadingEdgeAttr(sortedStackTraces, "bv");
@@ -3006,7 +3006,7 @@ StatError_t STAT_FrontEnd::receiveStackTraces(bool blocking)
     if (statError != STAT_OK)
         printMsg(statError, __FILE__, __LINE__, "Failed to dump performance results\n");
 
-    if (sampleType & STAT_SAMPLE_THREADS)
+    if (sampleType & STAT_SAMPLE_THREAD_COUNTS)
     {
         gStatBitVectorFunctions->edge_checksum = statEdgeCheckSum;
         gStatReorderFunctions->edge_checksum = statEdgeCheckSum;

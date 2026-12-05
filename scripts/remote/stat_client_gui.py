@@ -64,6 +64,8 @@ def add_gui_arguments(gui_parser, version="4.3.0", have_pystack=True):
     gui_parser.add_argument("-l", "--log", help="enable debug logging", choices=['FE', 'BE', 'CP'], action="append")
 
     gui_parser.add_argument("-G", "--gdb", help="use the GDB backend", action="store_true")
+    gui_parser.add_argument("-W", "--with-device-threads", help="include CUDA device stacks with the GDB backend",
+                            action="store_true")
     gui_parser.add_argument("-Q", "--cudaquick", help="gather less comprehensive, but faster cuda traces", action="store_true")
 
     trace_group.add_argument("-M", "--mrnetprintf", help="use MRNet's print for logging", action="store_true")
@@ -172,6 +174,7 @@ class RemoteGUI:
     """Handle attach and sample actions in the STAT GUI by sending requests over SSH and displaying the returned call graphs."""
 
     supports_cuda_quick = False
+    supports_device_threads = False
     remote = None
     remote_busy = False
     closing = False
@@ -192,8 +195,10 @@ class RemoteGUI:
                     raise SystemExit('Select only one sampling backend.')
                 args.backend = backend
 
-        if args.cudaquick and (args.backend != 'gdb' or not args.withthreads):
-            raise SystemExit('--cudaquick requires the GDB backend and --withthreads.')
+        if args.with_device_threads and args.backend != 'gdb':
+            raise SystemExit('--with-device-threads requires the GDB backend.')
+        if args.cudaquick and not args.with_device_threads:
+            raise SystemExit('--cudaquick requires --with-device-threads.')
 
         super().__init__(args)
         self.setup_remote_window()
@@ -371,6 +376,7 @@ class RemoteGUI:
 
             self.options['Use PyStack'] = backend == 'pystack'
             self.options['GDB BE'] = backend == 'gdb'
+            self.options['With Device Threads'] = args.with_device_threads
             self.options['With CUDA Quick'] = args.cudaquick
 
             if args.native:
@@ -394,6 +400,7 @@ class RemoteGUI:
 
         self.remote = session
         self.supports_cuda_quick = session.health.get('cuda_quick', False)
+        self.supports_device_threads = 'gdb' in session.health['supported_backends']
         self.update_remote_status()
 
     def setup_job_picker(self, box, frame, dialog, attach_button):
@@ -639,6 +646,7 @@ class RemoteGUI:
             backend=self.get_sampling_backend(),
             cuda_quick=options.get('With CUDA Quick', False),
             with_threads=options.get('With Threads', False),
+            with_device_threads=options.get('With Device Threads', False),
             with_children=options.get('With Children', getattr(self.remote_args, 'with_children', False)),
             native=options['PyStack Frames'] == 'Python + C/C++',
             sample_type=options['Sample Type'],

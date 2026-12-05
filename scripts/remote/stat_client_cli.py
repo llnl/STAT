@@ -136,6 +136,7 @@ def common_sample_params(args):
         "backend": args.backend,
         "cuda_quick": args.cuda_quick,
         "with_threads": args.with_threads,
+        "with_device_threads": args.with_device_threads,
         "native": args.native,
         "with_children": args.with_children,
         "sample_type": args.sample_type,
@@ -144,6 +145,8 @@ def common_sample_params(args):
         "retry_freq": args.retry_freq,
         "max_threads_per_daemon": args.max_threads_per_daemon,
     }
+    if args.gdb_path is not None:
+        params["gdb_path"] = args.gdb_path
     if args.remote_log_dir:
         params.update(
             log_frontend=True,
@@ -235,11 +238,15 @@ def main(argv=None):
     # both attach modes use the same graph format and stack-walk controls.
     for sample_parser in (sample_job, sample_process):
         sample_parser.add_argument("--backend", choices=SUPPORTED_BACKENDS, default=DEFAULT_BACKEND)
+        sample_parser.add_argument("--gdb-path", metavar="PATH",
+                                   help="override the debugger executable on the compute nodes (requires --backend gdb)")
         sample_parser.add_argument("--native", action="store_true", help="include C/C++ frames with PyStack")
         sample_parser.add_argument("--with-children", action="store_true", help="sample descendant processes with PyStack")
-        sample_parser.add_argument("--with-threads", action="store_true")
+        sample_parser.add_argument("--with-threads", action="store_true", help="include additional host threads")
+        sample_parser.add_argument("-W", "--with-device-threads", action="store_true",
+                                   help="include device side stacks with --backend gdb and cuda-gdb")
         sample_parser.add_argument("--cuda-quick", action="store_true",
-                                   help="collect faster CUDA device traces with --backend gdb --with-threads")
+                                   help="collect only the top CUDA device frame (requires --with-device-threads)")
         sample_parser.add_argument(
             "--sample-type", default="function and line",
             choices=["function only", "function and pc", "module offset", "function and line"],
@@ -291,8 +298,14 @@ def main(argv=None):
     if sampling and args.backend != "pystack" and (args.native or args.with_children):
         parser.error("--native and --with-children require --backend pystack")
 
-    if sampling and args.cuda_quick and (args.backend != "gdb" or not args.with_threads):
-        parser.error("--cuda-quick requires --backend gdb --with-threads")
+    if sampling and args.gdb_path is not None and (args.backend != "gdb" or not args.gdb_path.strip()):
+        parser.error("--gdb-path requires a nonempty path and --backend gdb")
+
+    if sampling and args.with_device_threads and args.backend != "gdb":
+        parser.error("--with-device-threads requires --backend gdb")
+
+    if sampling and args.cuda_quick and not args.with_device_threads:
+        parser.error("--cuda-quick requires --with-device-threads")
 
     if sampling and args.trace_frequency is not None and args.trace_frequency < 0:
         parser.error("--trace-frequency must be nonnegative")

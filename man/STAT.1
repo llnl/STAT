@@ -140,10 +140,13 @@ Run the specified DySectAPI \fIsession\fR\&.
 Run the specified DySectAPI in batch mode. Session stops after \fIsecs\fR seconds or detach action.
 .TP
 \fB-G, --gdb\fR
-Use (cuda-)gdb to drive the daemons. If you are using cuda-gdb and want stack traces from cuda threads, you must also explicitly specify -w.
+Use GDB or CUDA-GDB to drive the daemons.
+.TP
+\fB-W, --with-device-threads\fR
+Include CUDA device stacks when using CUDA-GDB.
 .TP
 \fB-Q, --cudaquick\fR
-When using cuda-gdb as the BE, gather less comprehensive, but faster cuda traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.
+With CUDA-GDB and -W, gather faster CUDA traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.
 .SH "EXAMPLE"
 .PP
 The most typical usage is to invoke STAT on the job launcher's PID:

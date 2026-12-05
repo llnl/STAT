@@ -46,7 +46,10 @@
 :   Use MRNet's printf for STAT debug logging.
 
 -G, --gdb
-:   Use (cuda-)gdb to drive the daemons. If you are using cuda-gdb and want stack traces from cuda threads, you must also explicitly specify -w.
+:   Use GDB or CUDA-GDB to drive the daemons.
+
+-W, --with-device-threads
+:   Include CUDA device stacks when using CUDA-GDB.
 
 -Q, --cudaquick
-:   When using cuda-gdb as the BE, gather less comprehensive, but faster cuda traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.
+:   With CUDA-GDB and -W, gather faster CUDA traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.

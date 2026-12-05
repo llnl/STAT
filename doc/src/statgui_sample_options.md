@@ -16,16 +16,18 @@ These options are defined as follows:
 **Sampling Backend**
 :   Choose Dyninst, PyStack, or GDB before attaching. PyStack and GDB appear when enabled in the build. For GDB, select
     the debugger executable under **Advanced → Tool Paths**. GDB supports function names with optional source lines.
-    Enable **With Threads** to include additional host threads and, when using `cuda-gdb`, CUDA device traces.
 
-**With Threads**
+**With Host Threads**
 :   Sample helper threads in addition to the main thread.
+
+**With Device Threads**
+:   Include CUDA device stacks when using CUDA-GDB.
 
 Max Threads Per Daemon*count*
 :   Allow sampling of up to *count* threads per daemon.
 
 **With CUDA Quick**
-:   When using cuda-gdb as the BE, gather less comprehensive, but faster cuda traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.
+:   With CUDA-GDB and **With Device Threads**, gather faster CUDA traces. Cuda frames will only show the top of the stack, not the full call path. This also defaults to display filename and line number and will not resolve the function name.
 
 **With OpenMP**
 :   Translate OpenMP stacks into logical application view (requires application built with OMPD-enabled OpenMP)

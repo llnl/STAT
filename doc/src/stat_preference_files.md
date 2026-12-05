@@ -59,7 +59,10 @@ Retry Frequency (ms) = *count*
 :   Let the process run *count* milliseconds between stack sample retries.
 
 With Threads = *true|false*
-:   Controls whether to gather stack traces from threads.
+:   Controls whether to sample host helper threads.
+
+With Device Threads = *true|false*
+:   Controls whether to sample device threads when using CUDA-GDB.
 
 With OpenMP = *true|false*
 :   Controls whether to translate OpenMP stack traces to logical application view.
