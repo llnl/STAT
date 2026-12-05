@@ -1030,11 +1030,9 @@ host[1-10,12,15-20];otherhost[30]
         frame.set_label('Job Steps' if self.local_slurm_jobid else 'Current Process List')
         vbox = gtk.VBox()
         self._on_update_process_listing2(attach_dialog, listing_filter, vbox, True)
-        try:
-            if self.sw is not None:
-                frame.remove(self.sw)
-        except:
-            pass
+        child = frame.get_child()
+        if child is not None:
+            frame.remove(child)
         self.sw = gtk.ScrolledWindow()
         self.sw.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
         self.sw.add_with_viewport(vbox)
@@ -1055,7 +1053,7 @@ host[1-10,12,15-20];otherhost[30]
         frame.add(self.serial_sw)
         attach_dialog.show_all()
 
-    def on_update_job_id(self, w, frame, attach_dialog, entry):
+    def on_update_job_id(self, w, frame, attach_dialog, entry, inline=False):
         """Callback to search a job id for resource manager processes."""
         self.options['Resource Manager'] = self.types['Resource Manager'][self.combo_boxes['Resource Manager'].get_active()]
         scheduler = self.picker_scheduler
@@ -1067,6 +1065,17 @@ host[1-10,12,15-20];otherhost[30]
             frame.set_label('Job Steps')
             self.local_slurm_jobid = entry.get_text().strip().partition('.')[0]
             self.options['Job ID'] = ''
+            if inline:
+                # Update the status in the results pane before starting the Slurm lookup.
+                self.show_job_status(frame, 'Looking up job steps…')
+                enabled = attach_dialog.get_sensitive()
+                attach_dialog.set_sensitive(False)
+                try:
+                    run_gtk_main_loop()
+                    self._on_update_process_listing(w, frame, attach_dialog)
+                finally:
+                    attach_dialog.set_sensitive(enabled)
+                return
         else:
             self.options['Job ID'] = entry.get_text()
         self.on_update_process_listing(w, frame, attach_dialog, None)
@@ -1078,7 +1087,7 @@ host[1-10,12,15-20];otherhost[30]
         try:
             steps = self._list_slurm_steps(self.local_slurm_jobid)
         except RuntimeError as exc:
-            show_error_dialog('Cannot list Slurm job steps: %s' % exc, dialog)
+            self.show_job_status(box, 'Cannot list Slurm job steps: %s' % exc)
             return
 
         self.show_slurm_step_details(dialog, box, steps)
@@ -1539,7 +1548,8 @@ host[1-10,12,15-20];otherhost[30]
 
                 if job_search:
                     if self.jobid_entry.get_text().strip():
-                        self.on_update_job_id(expander, process_frame, attach_dialog, self.jobid_entry)
+                        self.on_update_job_id(expander, process_frame, attach_dialog, self.jobid_entry,
+                                              inline=True)
                     else:
                         self.clear_launcher(process_frame)
                         process_frame.set_label('Current Process List')
