@@ -19,6 +19,8 @@ SHARED_MODULES = ('STATmain.py', 'STATGUI.py', 'STATview.py', 'STAThelper.py')
 CLIENT_MODULES = (
     '__init__.py',
     'stat_client_cli.py',
+    'stat_cl_entry.py',
+    'stat_cl_options.py',
     'stat_client_connection.py',
     'stat_ssh.py',
     'stat_client_gui.py',

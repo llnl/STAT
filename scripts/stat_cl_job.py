@@ -1,15 +1,34 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Resolve a job parsed by STATbin and run it with the resulting launcher PID."""
+"""Resolve scheduler job IDs for local stat-cl.
 
+Slurm provides an existing launcher PID. Flux needs a debug helper in the
+application's allocation, which must stay alive until STAT detaches.
+"""
+
+import json
 import os
 import shlex
 import signal
 import subprocess
 import sys
 
-from remote.stat_server_helpers import is_local_host, jobid_to_hostname_pid, select_scheduler
+from remote.stat_client_connection import resolve_flux_job
+from remote.stat_server_helpers import is_local_host, jobid_to_hostname_pid, select_scheduler, running_jobs
+
+
+def list_jobs(scheduler, allocation):
+    """Print running jobs in the selected scheduler or Flux allocation."""
+    try:
+        if allocation:
+            command = [sys.executable, __file__, "--list-jobs"]
+            os.execvp("flux", ["flux", "proxy", "--", allocation, "exec " + shlex.join(command)])
+        print(json.dumps(running_jobs(scheduler), indent=2))
+        return 0
+    except (OSError, RuntimeError, ValueError) as exc:
+        print("stat-cl: %s" % exc, file=sys.stderr)
+        return 1
 
 
 def attach_job(jobid, scheduler, allocation, command):
@@ -18,17 +37,16 @@ def attach_job(jobid, scheduler, allocation, command):
         if scheduler not in ("auto", "slurm", "flux"):
             raise ValueError("Unknown scheduler %s (expected auto, slurm, or flux)" % scheduler)
 
-        if allocation:
-            if scheduler == "slurm":
-                raise ValueError("--flux-allocation requires Flux")
-            # resolve the job inside its owning Flux instance, clearing allocation to avoid re-entering it.
-            inner = [sys.executable, __file__, jobid, "flux", ""] + command
-            os.execvp("flux", ["flux", "proxy", "--", allocation,
-                               "exec " + " ".join(map(shlex.quote, inner))])
-
-        scheduler = select_scheduler(scheduler, launchers={"slurm": "srun", "flux": "flux"})
-
+        scheduler = select_scheduler(scheduler)
         if scheduler == "flux":
+            if not allocation:
+                job = resolve_flux_job(running_jobs("flux")["jobs"], jobid)
+                allocation, jobid = job.get("allocation"), job["jobid"]
+
+            if allocation:
+                # The debug helper must be created in the instance that owns the application.
+                inner = [sys.executable, __file__, "--sample-flux", jobid] + command
+                os.execvp("flux", ["flux", "proxy", "--", allocation, "exec " + shlex.join(inner)])
             return sample_flux(command, jobid)
 
         host, _, pids = jobid_to_hostname_pid("slurm", jobid, "ssh")
@@ -76,4 +94,10 @@ def sample_flux(command, jobid):
 
 
 if __name__ == "__main__":
-    sys.exit(attach_job(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]))
+    if sys.argv[1:] == ["--list-jobs"]:
+        print(json.dumps(running_jobs("flux", recursive=False), indent=2))
+        sys.exit(0)
+    try:
+        sys.exit(sample_flux(sys.argv[3:], sys.argv[2]))
+    except (OSError, RuntimeError, ValueError) as exc:
+        sys.exit("stat-cl: %s" % exc)

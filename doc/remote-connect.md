@@ -1,7 +1,8 @@
-# Using STAT remotely over SSH
+# Using STAT Remote Connect
 
-The desktop GUI and command-line client start a STAT server on the cluster over SSH. Install STAT on cluster
-and then locally on laptop/desktop to attach to your application, collects stack samples, and detaches.
+With Remote Connect, the desktop GUI or command-line client starts a STAT server on the cluster over SSH.
+After installing STAT on the cluster and the client on your workstation, you can attach to an application, collect stack
+samples, and detach.
 
 ## Install on the cluster and on your desktop
 
@@ -15,7 +16,7 @@ and then locally on laptop/desktop to attach to your application, collects stack
 - **Desktop GUI** — Install the standalone `stat-gui` package and its graphics dependencies using the
   [desktop GUI installation guide](../scripts/gui/README.md). The desktop GUI can run without native STAT libraries.
 
-- **Desktop CLI** — The same standalone package installs `stat-remote-cl`. The command runs with Python and OpenSSH
+- **Desktop CLI** — The same standalone package installs `stat-cl`. The command runs with Python and OpenSSH
   and can connect without native STAT libraries or a graphical display on the desktop.
 
 Start with your cluster's recommended SSH settings in the **desktop's** `~/.ssh/config`.
@@ -115,9 +116,7 @@ If you open the standalone GUI without an SSH login, **Attach** prompts you to r
 With `--remote-login`, the **Attach** dialog lists running jobs for Flux and Slurm. If only one of `flux` or `squeue` is on
 the server's `PATH`, STAT uses that scheduler. To choose explicitly, start the GUI with `--scheduler flux` or `--scheduler slurm`.
 
-For LSF or ALPS, the Remote Connect CLI can attach to a known job ID with `sample-job JOBID --scheduler lsf` or
-`sample-job JOBID --scheduler alps`. If you know the launcher PID, the GUI can also attach directly on the launcher's
-host with `-a JOB_LAUNCHER_PID`.
+If you know the launcher PID, you can attach directly from the GUI on the launcher's host with `-a JOB_LAUNCHER_PID`.
 
 For Slurm, **Running Jobs** lists each running application step by step ID, name, and node list. **Job Steps** shows
 the selected step's job ID, name, nodes, task count, and launcher command. You can also look up a job or step by ID.
@@ -160,22 +159,27 @@ the nodes, and the task count reported by Flux. Click **Attach** to start the he
 
 ## Using the Remote Connect CLI
 
-STAT remote client installation also provides CLI interface that can be used if needed for specific use cases.
+With a native installation, `stat-cl --attach-job JOBID` samples locally. Adding `--remote-login user@login-host`
+selects Remote Connect sampling with the same job ID and sampling flags. The standalone pip package supports Remote Connect
+without local STAT libraries. Run `stat-cl --remote-login user@login-host --help` to see the available options.
 
 ### List running jobs
 
 From the desktop, list your applications on the chosen scheduler. Each command prints a JSON object with a `jobs` array.
 
 ```bash
-stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs
-stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux
 ```
 
-By default, STAT uses the available scheduler client. When both are installed, it selects Flux if `flux uptime` succeeds
-and Slurm otherwise.
-You can specify `--scheduler slurm` or `--scheduler flux` to query only that scheduler.
+If you omit `--scheduler`, STAT uses the available scheduler client. When both are installed, it selects Flux if
+`flux uptime` succeeds and Slurm otherwise. To query a specific scheduler, combine `--list-jobs` with
+`--scheduler slurm` or `--scheduler flux`.
 
-You can also print the same list from `stat-gui` without opening a window.
+With Slurm, `stat-cl --list-jobs` includes a `steps` array for each job. Each running application step shows its ID, name,
+and launcher address when Slurm provides one. To sample a specific step, pass its `HOST:PID` as the attach target.
+`"launcher": null` means Slurm reported a running step without a usable launcher address. If the job has no running application
+steps, its array is empty. If Slurm cannot provide step details, the job is still listed with `"steps": null`.
 
 ```bash
 stat-gui --remote-login user@login-host --remote-prefix /opt/stat --list-jobs --scheduler flux
@@ -185,18 +189,18 @@ Automatic Flux job discovery requires flux-core 0.83.0 or newer on the cluster. 
 its owning `allocation`. Use the application's `jobid` directly:
 
 ```bash
-stat-remote-cl --remote-login user@login-host --remote-prefix /opt/stat sample-job APPLICATION_JOB_ID --scheduler flux
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat --attach-job APPLICATION_JOB_ID --scheduler flux
 ```
 
 If several instances contain the same ID, use the returned allocation/application pair or specify
-`--flux-allocation ALLOCATION_ID` before the subcommand. This selects Flux for `sample-job` and scopes `list-jobs` to that instance.
+`--flux-allocation ALLOCATION_ID` alongside the target. This selects Flux for job attachment and scopes `--list-jobs` to that instance.
 
 ### Check your connection
 
 Run the status command from the client machine. Replace the login and installation prefix with your cluster settings.
 
 ```bash
-stat-remote-cl --remote-prefix /path/to/stat/install/dir --remote-login user@cluster status
+stat-cl --remote-prefix /path/to/stat/install/dir --remote-login user@cluster --status
 ```
 
 The output should look like:
@@ -225,7 +229,7 @@ an `error` object; the command exits with a nonzero status.
 
 ### Sampling options and output
 
-For Python stacks, add `--backend pystack` to `sample-process` or `sample-job`. Add `--native` for C/C++ frames
+For Python stacks, add `--backend pystack` when sampling. Add `--native` for C/C++ frames
 or `--with-children` for descendant processes.
 
 After a successful sample, stdout reports the local output directory, server hostname and remote output directory as JSON.
@@ -244,27 +248,27 @@ For example, sampling an MPI ring job with the default options prints:
 }
 ```
 
-Add `-v` or `--verbose` to `sample-job` or `sample-process` to print session details and the remote (`dot_filename`)
-and local (`local_dot`) graph paths. Use `-vv` for the full JSON previously printed by default, including the DOT text.
-This output matches the saved `response.json`.
+Use `--response-detail paths` to print session details and each graph's remote (`dot_filename`) and local
+(`local_dot`) paths. With `--response-detail full`, stdout matches the saved `response.json`, including DOT text.
+The native `--verbose` and `--quiet` options control diagnostics separately.
 
-Sampling collects one snapshot by default and detaches before returning. With multiple snapshots, the `merged` entry
-identifies the accumulated 3D graph. Open a downloaded graph with `stat-view /path/to/graph.dot`, or start `stat-gui`
-and choose **File > Open**. The examples below show excerpts from the saved `response.json`.
+Local and Remote Connect sampling use the same defaults. A comprehensive run collects four views of the paused application
+(function, module offset, program counter, and source line), followed by a function-only pass with ten traces.
+For one function-only snapshot, use `--traces 1`. Add `--with-line` for source lines or `--with-threads` for host threads.
+With CUDA-GDB, add `--with-device-threads` for CUDA device stacks.
 
-Use `--with-threads` to include host helper threads or `--with-device-threads` for CUDA device stacks.
-Use `--sample-type 'function only'` for function-only traces. By default, the
-application stays paused between snapshots. To let it run between snapshots, add `--trace-frequency MS` to a command
-with `--samples 2` or more. For example, `--samples 2 --trace-frequency 2500` collects two snapshots with 2.5 seconds of
-application run time between them. Use `--trace-frequency 0` to keep it paused. You can also use
-`--resume-between-samples` as a shortcut for 1000 ms when you omit `--trace-frequency`.
+An ordinary `--traces 2` run writes the accumulated 3D graph. Add `--sample-individual` to download both 2D snapshots
+as well. Between ordinary snapshots the application resumes for 100 ms by default. Use `--trace-freq 2500` for 2.5 seconds
+or `--trace-freq 0` to resume without a delay.
 
-Sampling defaults match the classic GUI: up to five retries of a failed or incomplete stack walk, with a 10-microsecond
-interval. You normally do not need to set these options. Use `--num-retries` and `--retry-freq` to adjust them when
-troubleshooting incomplete native traces; these do not retry SSH connections. Dyninst may briefly resume a stopped process
-between stack-walk retries. `--num-retries 0` disables retries.
+If your application needs time to initialize before the first sample, use `--sleep SECONDS`. For a running job, STAT
+waits before attaching. With `--create`, STAT launches the application and lets it run for that long before sampling.
 
-Graph edges retain the full list of contributing ranks, matching the classic GUI default.
+The CLI allows five stack-walk retries at 100-microsecond intervals by default. Use `--retries` and `--retry-freq` to
+adjust them. Graph edges retain contributing ranks unless `--count-rep` selects a count and one representative.
+
+The [stat-cl options](src/stat_options.md) also describe topology, placement, and diagnostic settings.
+With Remote Connect, `--nodes-file`, `--daemon`, and `--filter` take paths as seen by the STAT server.
 
 ### Sample a serial process
 
@@ -280,12 +284,12 @@ The example sleeps for about 30 seconds, so run the client command promptly whil
 printed PID:
 
 ```bash
-stat-remote-cl --remote-login user@server \
+stat-cl --remote-login user@server \
   --remote-prefix /path/to/stat-install \
-  sample-process 12345 --serial --samples 2 --output-dir ./serial-samples
+  --traces 2 --sample-individual --output-dir ./serial-samples --serial 12345
 ```
 
-`--serial` attaches directly to that process on the server. A separate single-sample run captured `myfun` and `mysleep` in one 2D snapshot.
+`--serial` (`-I`) attaches directly to that process on the server. A separate single-sample run captured `myfun` and `mysleep` in one 2D snapshot.
 
 ```json
 {
@@ -308,9 +312,9 @@ echo "$!"
 While it is running, use the printed PID from your client machine:
 
 ```bash
-stat-remote-cl --remote-login user@launcher-host \
+stat-cl --remote-login user@launcher-host \
   --remote-prefix /path/to/stat-install \
-  sample-process 12345 --samples 2 --output-dir ./mpi-samples
+  --traces 2 --sample-individual --output-dir ./mpi-samples 12345
 ```
 
 Here `12345` is the `mpirun` PID, not a rank PID or shell wrapper's PID. Omit `--serial` so STAT samples the ranks registered
@@ -334,21 +338,23 @@ and the merged graph `02_attach-demo.00XX.3D.dot`.
 For a running Slurm job, provide its job ID from a server with access to Slurm:
 
 ```bash
-stat-remote-cl --remote-login user@login-host \
+stat-cl --remote-login user@login-host \
   --remote-prefix /path/to/stat-install \
-  sample-job JOBID --scheduler slurm --samples 2 --output-dir ./job-samples
+  --attach-job JOBID --scheduler slurm --traces 2 --sample-individual --output-dir ./job-samples
 ```
 
 Replace `JOBID` with your job ID. STAT resolves the launcher through its resource-manager helper; you do not need to supply
 rank PIDs or call discovery commands first.
 
-By default, `sample-job` uses the scheduler it detects on the server. If only `squeue` or only `flux` is on the server's
+By default, `--attach-job` uses the scheduler it detects on the server. If only `squeue` or only `flux` is on the server's
 `PATH`, STAT uses Slurm or Flux, respectively. If both are available, STAT runs `flux uptime` and selects Flux on success
 or Slurm otherwise. To use Slurm directly, pass `--scheduler slurm`.
 
-If neither command is available, STAT can still resolve a job ID when exactly one supported launcher (`srun`, `jsrun`, or
-`aprun`) is on the server's `PATH`. For LSF or ALPS, you can also choose the resolver explicitly with `--scheduler lsf` or
-`--scheduler alps`. These two schedulers have not yet been tested with Remote Connect.
+The CLI accepts `auto`, `slurm`, and `flux` for `--scheduler`. If neither `squeue` nor `flux` is available,
+Remote Connect can still resolve a job ID in auto mode when exactly one supported launcher (`srun`, `jsrun`, or `aprun`)
+is on the server's `PATH`. The LSF (`jsrun`) and ALPS (`aprun`) fallback is not tested with Remote Connect.
+
+Use `--flux-allocation` to enter a nested Flux instance. The CLI and GUI both list Slurm and Flux jobs.
 
 This run sampled four ranks across two Slurm nodes.
 
@@ -388,22 +394,22 @@ $ flux proxy ƒESxaZPeGP flux jobs -f running
     ƒ25GUqV1 user      stat-demo+  R      4      2   6.059s compute-[01,02]
 ```
 
-From your client, pass the outer ID to `--flux-allocation` and the inner ID to `sample-job`. Replace both IDs with those from your running job.
+From your client, pass the outer ID to `--flux-allocation` and the inner ID to `--attach-job`. Replace both IDs with those from your running job.
 
 ```bash
-stat-remote-cl --remote-login user@login-host --remote-prefix /path/to/stat-install --flux-allocation ƒESxaZPeGP \
-  sample-job ƒ25GUqV1 --samples 2
+stat-cl --remote-login user@login-host --remote-prefix /path/to/stat-install --flux-allocation ƒESxaZPeGP \
+  --attach-job ƒ25GUqV1 --traces 2
 ```
 
 The server loads its installed environment before running `flux proxy ALLOCATION_ID`. It can use the Flux path found
 when STAT was configured, or the one already on the SSH session's `PATH`. The noninteractive SSH session must also
 be able to reach the Flux broker through a local socket or a site-configured `FLUX_URI`. A profile loaded only in a login
 shell may leave `FLUX_URI` unset for Remote Connect. Check with `ssh -T user@login-host 'flux jobs'` if Flux is on your SSH `PATH`.
-When sampling in the current Flux instance, `sample-job APPLICATION_JOB_ID` detects Flux is the available scheduler on the login node's `PATH`.
+When sampling in the current Flux instance, `--attach-job APPLICATION_JOB_ID` detects Flux is the available scheduler on the login node's `PATH`.
 
 The server starts `flux job attach --read-only --debug` for the selected application, attaches STAT to the helper PID,
 and releases the helper after detach. This requires a running job and a Flux-capable LaunchMON installation with permission
-to launch STAT daemons in that instance. If you already started a debug helper, use `sample-process PID` on its host in
+to launch STAT daemons in that instance. If you already started a debug helper, pass its PID on its host in
 the same Flux instance.
 
 A separate STAT sampling run captured four ranks across two Flux nodes.
@@ -431,10 +437,10 @@ launcher runs there. From the login node, verify that you can SSH to the selecte
 the command below from your laptop or desktop, replacing the hosts, installation path, and job ID with your own values.
 
 ```bash
-stat-remote-cl --remote-login user@login-host \
+stat-cl --remote-login user@login-host \
   --remote-server-host compute-arm-01 \
   --remote-prefix /path/to/arm-stat-install \
-  sample-job JOBID --scheduler slurm --samples 2
+  --attach-job JOBID --scheduler slurm --traces 2
 ```
 
 The client connects to `user@login-host` first. From there it uses SSH to start `stat-gui-server` on `compute-arm-01`.
@@ -450,24 +456,24 @@ For help with startup, SSH, and sampling errors, see
 
 ## Capture logs for a remote sample
 
-For `sample-job` or `sample-process`, use `--remote-log-dir` to collect diagnostic logs on the cluster
+When sampling, use `--log-dir` and `--log` to collect diagnostic logs on the cluster
 and `--output-dir` to save the CLI response and graphs on your workstation.
 
-- **On the cluster**, `--remote-log-dir` enables frontend, daemon, and stack-walker error logs.
-  Choose a fresh absolute path on storage shared by the STAT server and the application nodes.
+- **On the cluster**, `--log-dir` selects the directory. Use `--log FE --log BE --log SWERR` for frontend, daemon, and
+  stack-walker errors. Choose a fresh absolute path on storage shared by the STAT server and the application nodes.
   The server creates the directory and any missing parents when logging starts.
 - **On your workstation**, `--output-dir` saves `response.json` and any DOT graphs returned by the server.
 
 For example, from your workstation:
 
 ```bash
-stat-remote-cl \
+stat-cl \
   --remote-login user@login-host \
   --remote-server-host compute-host \
   --remote-prefix /path/to/stat-install \
-  sample-job JOBID --scheduler slurm \
+  --attach-job JOBID --scheduler slurm \
   --backend pystack --native \
-  --remote-log-dir /shared/scratch/user/stat-JOBID-attempt-1 \
+  --log-dir /shared/scratch/user/stat-JOBID-attempt-1 --log FE --log BE --log SWERR \
   --output-dir ./stat-JOBID-attempt-1
 ```
 

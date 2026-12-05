@@ -116,7 +116,7 @@ export STAT_TEST_REMOTE_LOGIN=user@localhost
 bash tests/integration/run-tests.sh --config tests/integration/config-local-cluster.sh --remote 01 02 03
 ```
 
-CI step 3.7 runs scenario 12 directly to check the SSH session lifecycle, including detach, shutdown, and client EOF.
+CI step 3.7 runs scenario 12 directly to check the Remote Connect session lifecycle, including detach, shutdown, and client EOF.
 
 ### Flux test with Remote Connect
 
