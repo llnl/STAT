@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Build HTML and PDF
         run: |
-          docker build -t stat-user-guide doc
+          docker build -f doc/Dockerfile -t stat-user-guide .
           mkdir -p doc/_build/site
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/doc/_build/site:/output" stat-user-guide
 
