@@ -4,6 +4,7 @@ EXECUTION=container
 STAT_PREFIX=/results/stat-install
 RESULTS_ROOT=/results/integration
 MPI_LAUNCHER=(/usr/bin/orterun --oversubscribe --bind-to none)
+TEST_GDB_PATH=/opt/stat-pixi/.pixi/envs/default/bin/gdb
 MPI_CC=/usr/bin/mpicc
 MPI_CXX=/usr/bin/mpicxx
 export OMPI_CC=/usr/bin/gcc

@@ -16,11 +16,12 @@ python_PYTHON += stat_cl_job.py
 remotedir = $(pythondir)/remote
 remote_PYTHON = remote/__init__.py remote/stat_server_helpers.py remote/stat_server_slurm.py
 remote_PYTHON += remote/stat_server_flux.py remote/stat_ssh.py
+remote_PYTHON += remote/stat_client_cli.py remote/stat_client_connection.py remote/stat_cl_entry.py remote/stat_cl_options.py
 
 if ENABLE_GUI
-bin_SCRIPTS += stat-gui-server stat-remote-cl
-remote_PYTHON += remote/stat_client_connection.py remote/stat_client_gui.py remote/stat_client_slurm.py
-remote_PYTHON += remote/stat_server_session.py remote/stat_server.py remote/stat_client_cli.py
+bin_SCRIPTS += stat-gui-server
+remote_PYTHON += remote/stat_client_gui.py remote/stat_client_slurm.py
+remote_PYTHON += remote/stat_server_session.py remote/stat_server.py
 python_PYTHON += STATGUI.py STATview.py
 
 if ENABLE_PYTHON2

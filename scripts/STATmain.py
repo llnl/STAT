@@ -38,6 +38,15 @@ if HAVE_DLOPEN is True:
     new_dlflags = ctypes.RTLD_GLOBAL | dlflags
     sys.setdlopenflags(new_dlflags)
 
+if __name__ == '__main__' and sys.argv[1:2] == ['cl-native']:
+    from remote.stat_cl_entry import run
+    raise SystemExit(run(sys.argv[3:], native_binary=sys.argv[2], direct=True))
+
+# Parse CLI commands before importing any graphical or native Python modules.
+if __name__ == '__main__' and sys.argv[1:2] == ['cl']:
+    from remote.stat_cl_entry import run
+    raise SystemExit(run(sys.argv[2:], native_binary=os.environ.get("STAT_BIN")))
+
 if __name__ == '__main__' and sys.argv[1:2] == ['gui']:
     from remote.stat_client_cli import gui_list_jobs, wants_job_list
     if wants_job_list(sys.argv[2:]):
@@ -107,11 +116,7 @@ if __name__ == '__main__':
     merge_parser = subparsers.add_parser('merge')
 
     # TODO: ultimately the subcommands below should be parsed here an not in their own files
-    if len(sys.argv) > 1 and sys.argv[1] == 'cl':
-        # TODO: this will work best if STAT.C functionality is completely replaced and implemented here
-        STATmain_main(['-r', '5', '-c', '-A'] + sys.argv[2:], 'cl')
-        sys.exit(0)
-    elif len(sys.argv) > 1 and sys.argv[1] == 'bench':
+    if len(sys.argv) > 1 and sys.argv[1] == 'bench':
         STATmain_main(sys.argv[2:], 'bench')
         sys.exit(0)
     elif len(sys.argv) > 1 and sys.argv[1] == 'merge':

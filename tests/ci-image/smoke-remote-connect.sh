@@ -9,7 +9,8 @@
 # workflow:
 #   1. Compile the fixed two-rank workload using system Open MPI.
 #   2. Check attach/sample/source reading and detach, shutdown and EOF cleanup.
-#   3. Run the shared remote matrix with ordinary and Enroot-contained ranks.
+#   3. Launch the same MPI workload with the Remote Connect CLI.
+#   4. Run the shared remote matrix with ordinary and Enroot-contained ranks.
 #
 # source, executable and results must be visible at the same paths through SSH.
 # each lifecycle run retains workload output, graphs and session acknowledgements.
@@ -50,7 +51,13 @@ for mode in detach shutdown eof; do
     --workload "$results/mpi_ringtopo" --cleanup "$mode" --output-dir "$results/$mode"
 done
 
-# step 3 runs the same SSH tests in two rank modes.
+# Step 3: Let the Remote Connect CLI launch and sample the two-rank ring.
+python3 "$source_dir/tests/ci-image/smoke-remote-create.py" "$prefix" "$results"
+python3 "$source_dir/tests/integration/lib/validate_stat.py" \
+  --checks "$source_dir/tests/integration/01-mpi-ring/README.md" \
+  --results "$results/create" --world-size 2 --backend dyninst --sample-count 1
+
+# Step 4 runs the same Remote Connect tests in two rank modes.
 # plain runs ranks directly in Docker. enroot runs them inside Enroot within Docker.
 for rank_mode in plain enroot; do
   rank_options=()
@@ -60,4 +67,4 @@ for rank_mode in plain enroot; do
   bash "$source_dir/tests/integration/run-tests.sh" --remote "${rank_options[@]}" 01 01:gdb 02 03 04:serial 05:attach 06 07
 done
 
-echo 'PASS: SSH remote control and shared integration matrix'
+echo 'PASS: Remote Connect session control and shared integration matrix'

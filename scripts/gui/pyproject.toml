@@ -20,7 +20,7 @@ dependencies = [
 [project.scripts]
 stat-gui = "stat_gui.entry:main"
 stat-view = "stat_gui.entry:view_main"
-stat-remote-cl = "remote.stat_client_cli:main"
+stat-cl = "remote.stat_cl_entry:main"
 
 [project.urls]
 Homepage = "https://github.com/LLNL/STAT"

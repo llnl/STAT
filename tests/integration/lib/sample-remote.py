@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Collect STAT samples over SSH for the shared integration runner.
+"""Collect samples with Remote Connect for the shared integration runner.
 
 The runner starts the workload and passes a local PID for MPI or Slurm, or an
-application job ID for Flux. For a nested Flux allocation, the SSH server can
+application job ID for Flux. For a nested Flux allocation, the STAT server can
 enter that allocation before attaching. This helper saves the DOT graphs and
 attach/detach responses so the runner can validate the results.
 """
@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import socket
 import sys
 
@@ -40,6 +41,7 @@ def main():
     parser.add_argument("--threads", action="store_true")
     parser.add_argument("--results", type=Path, required=True)
 
+    parser.add_argument("--cli", nargs=argparse.REMAINDER, help="installed stat-cl and its sampling options")
     args = parser.parse_args()
     if (args.pid is not None and args.pid < 1) or args.samples < 1 or args.interval < 0:
         parser.error("PID/sample count must be positive and interval nonnegative")
@@ -68,6 +70,38 @@ def main():
                 target_params = {"mode": "serial", "processes": [str(args.pid)]}
             else:
                 target_params = {"mode": "attach", "pid": args.pid}
+
+        # The installed CLI selects the server from --remote-prefix.
+        prefix_commands = (
+            str(Path(args.prefix) / "bin/stat-gui-server"),
+            StatRemoteClient.command_for_prefix(args.prefix),
+        )
+        if args.cli and command in prefix_commands:
+            cli = args.cli + [
+                "--remote-login", os.environ["STAT_TEST_REMOTE_LOGIN"],
+                "--remote-prefix", args.prefix,
+                "--output-dir", str(args.results),
+            ]
+            cli.extend("--ssh-option=" + option for option in ssh_options)
+
+            # Append the PID last because --serial consumes the rest of the command line.
+            if args.flux_job:
+                cli.extend(["--scheduler", "flux", "--attach-job", args.flux_job])
+                if allocation:
+                    cli.extend(["--flux-allocation", allocation])
+            else:
+                if args.serial:
+                    cli.append("--serial")
+                cli.append(str(args.pid))
+
+            subprocess.run(cli, check=True)
+
+            response = json.loads((args.results / "response.json").read_text())
+            attached_with_gdb = response["attach"]["backend"] == "gdb"
+            detached = response["detach"]["state"] == "detached"
+            if not (attached_with_gdb and detached):
+                raise RuntimeError("GDB attach or detach was not acknowledged")
+            return
 
         attached = client.request("sessions.attach", dict(target_params, backend=args.backend))
         session_id = attached["session_id"]

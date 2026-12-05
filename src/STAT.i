@@ -29,6 +29,7 @@ namespace std{
 
 %{
 #include "STAT_FrontEnd.h"
+#include "STAT_CLI_Sampling.h"
 %}
 
 %include "carrays.i"
@@ -256,6 +257,11 @@ class STAT_FrontEnd
         const char *getOutDir();
         StatError_t setFilePrefix(const char *filePrefix);
         const char *getFilePrefix();
+        %extend {
+            void setNodeListFile(const char *file) {
+                $self->setNodeListFile(strdup(file));
+            }
+        }
         void setProcsPerNode(unsigned int procsPerNode);
         unsigned int getProcsPerNode();
         StatError_t setFilterPath(const char *filterPath);
@@ -508,3 +514,10 @@ def detach():
     return True
 
 %}
+
+%include "std_string.i"
+%include "std_vector.i"
+%template(CliGraphPaths) std::vector<std::string>;
+StatError_t sampleCliTraces(STAT_FrontEnd *frontend, unsigned int flags, unsigned int count,
+        unsigned int interval, unsigned int retries, unsigned int retryDelay, unsigned int threadLimit,
+        const char *pythonMode, bool comprehensive, bool individual, std::vector<std::string> &graphs);

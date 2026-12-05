@@ -12,6 +12,8 @@ for future remote GUI support).
 """
 
 import json
+import os
+import pwd
 import shlex
 import shutil
 import socket
@@ -73,6 +75,19 @@ def select_scheduler(scheduler="auto", launchers=None):
         raise ValueError("Specify scheduler explicitly; detected: %s" %
                          (", ".join(available) or "none"))
     return available[0]
+
+
+def running_jobs(scheduler, recursive=True):
+    """List the current user's jobs using the same resolver for local and Remote Connect clients."""
+    from remote.stat_server_flux import list_flux_jobs
+    from remote.stat_server_slurm import list_slurm_jobs
+
+    scheduler = select_scheduler(scheduler)
+    if scheduler not in ("slurm", "flux"):
+        raise ValueError("Job listing supports Slurm and Flux")
+    user = pwd.getpwuid(os.getuid()).pw_name
+    rows = list_flux_jobs(user, recursive) if scheduler == "flux" else list_slurm_jobs(user)
+    return {"jobs": rows}
 
 
 def list_jobs(rm=None, user=None):

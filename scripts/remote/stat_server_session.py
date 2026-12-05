@@ -29,6 +29,9 @@ Request flow::
         +-- sessions.sample
         |   `-- sample() pauses the job and returns one 2D graph
         |
+        +-- sessions.sample_cli
+        |   `-- sample_cli() returns the DOT graphs written by the native stat-cl sampling loop
+        |
         +-- sessions.sample_multiple
         |   +-- sample() collects each 2D snapshot
         |   `-- gatherTraces() produces the merged 3D graph
@@ -37,14 +40,13 @@ Request flow::
             `-- detach() waits for acknowledgement and shuts down the frontend
                 `-- the controller releases the session
 
-Sampling leaves the job paused after the final snapshot. If the SSH connection
+Interactive sampling leaves the job paused after the final snapshot. If the SSH connection
 closes while the job is attached, the server also attempts to detach.
 """
 
 from __future__ import print_function
 
 import os
-import pwd
 import socket
 import shutil
 import sys
@@ -55,7 +57,7 @@ import ctypes
 from stat_build_info import STAT_VERSION, GIT_COMMIT, GIT_DIRTY
 
 from remote import stat_server_helpers as attach_helper
-from remote.stat_server_flux import FluxDebugHelper, list_flux_jobs
+from remote.stat_server_flux import FluxDebugHelper
 from STAThelper import get_proctab, var_spec_to_string
 
 if hasattr(sys, "getdlopenflags"):
@@ -208,7 +210,7 @@ def _stat_error(stat, code, phase, message, context=None):
             if context.get("log_dir"):
                 message += " Report persistent failures with logs from %s." % context["log_dir"]
             else:
-                message += " If it persists, rerun with --remote-log-dir <absolute-shared-path> and report the logs."
+                message += " If it persists, rerun with --log-dir <absolute-shared-path> --log FE --log BE --log SWERR and report the logs."
     return StatRemoteError(code, message, phase, context)
 
 
@@ -255,11 +257,15 @@ class StatSession(object):
         sample_type = 0
         stack_type = _str(params, "sample_type", _str(params, "stack_type", "function only"))
 
-        if stack_type == "function and pc":
+        frame_details = params.get("frame_details", ()) if _bool(params, "cli_sampling") else ()
+        if not isinstance(frame_details, (list, tuple)):
+            raise StatRemoteError("invalid_params", "frame_details must be a list of sampling modes", "sample")
+        frame_details = frame_details or (stack_type,)
+        if "function and pc" in frame_details:
             sample_type |= STAT_SAMPLE_PC
-        elif stack_type == "module offset":
+        if "module offset" in frame_details:
             sample_type |= STAT_SAMPLE_MODULE_OFFSET
-        elif stack_type == "function and line":
+        if "function and line" in frame_details:
             sample_type |= STAT_SAMPLE_LINE
 
         if params.get("edge_type") == "count and representative":
@@ -398,7 +404,10 @@ class StatSession(object):
         elif "STAT_CHECK_NODE_ACCESS" in os.environ:
             del os.environ["STAT_CHECK_NODE_ACCESS"]
 
-        self.stat.setProcsPerNode(_int(params, "comm_procs_per_node", DEFAULT_COMM_PROCS_PER_NODE))
+        if params.get("nodes_file"):
+            self.stat.setNodeListFile(str(params["nodes_file"]))
+        if "comm_procs_per_node" in params or not params.get("cli_sampling"):
+            self.stat.setProcsPerNode(_int(params, "comm_procs_per_node", DEFAULT_COMM_PROCS_PER_NODE))
         self.stat.setNDaemonsPerNode(_int(params, "daemons_per_node", DEFAULT_DAEMONS_PER_NODE))
 
         output_job_id = params.get("output_job_id")
@@ -467,8 +476,8 @@ class StatSession(object):
 
             if len(pids) != 1:
                 raise StatRemoteError(
-                    "ambiguous_launcher", "Multiple launchers found; attach by launcher PID instead",
-                    "attach", {"jobid": jobid, "scheduler": self.rm, "pids": pids})
+                    "ambiguous_launcher", "Multiple launchers found. Attach using the launcher host and PID (HOST:PID).",
+                    "attach", {"jobid": jobid, "scheduler": self.rm, "remote_host": remote_host, "pids": pids})
 
             self.remote_host = remote_host
             self.pid = int(pids[0])
@@ -621,7 +630,9 @@ class StatSession(object):
 
     def _read_last_dot(self):
         """Read the graph most recently exported by the native frontend."""
-        filename = self.stat.getLastDotFilename()
+        return self._read_dot(self.stat.getLastDotFilename())
+
+    def _read_dot(self, filename):
         self.last_dot_filename = filename
         try:
             with open(filename, "r") as stream:
@@ -702,6 +713,57 @@ class StatSession(object):
         result = self.status()
         result.update(self._read_last_dot())
         return result
+
+    def _run_cli_sampling(self, params):
+        """Run the native stat-cl loop and return the DOT paths in collection order."""
+        from STAT import CliGraphPaths, sampleCliTraces
+
+        trace_count = _int(params, "num_traces", 1)
+        interval_ms = _int(params, "trace_frequency_ms", 100)
+        retries = _int(params, "num_retries", DEFAULT_NUM_RETRIES)
+        retry_delay_us = _int(params, "retry_freq", 100)
+        thread_limit = _int(params, "max_threads_per_daemon", DEFAULT_MAX_THREADS_PER_DAEMON)
+
+        # The native binding takes unsigned 32-bit values and needs at least one trace.
+        limits = (trace_count, interval_ms, retries, retry_delay_us, thread_limit)
+        if trace_count < 1 or any(value < 0 or value > 0xffffffff for value in limits):
+            raise StatRemoteError("invalid_params", "Invalid CLI sample count, timing or thread limit", "sample")
+
+        python_mode = "Python + Native" if _bool(params, "native") else "Python Only"
+        comprehensive = _bool(params, "comprehensive")
+        individual = _bool(params, "individual")
+
+        paths = CliGraphPaths()
+        result = sampleCliTraces(
+            self.stat, self._sample_type(params), trace_count, interval_ms,
+            retries, retry_delay_us, thread_limit, python_mode, comprehensive, individual, paths,
+        )
+        if result != STAT_OK:
+            raise _stat_error(self.stat, "stat_sample_failed", "sample", "STAT sample failed", self.context())
+        return paths
+
+    def sample_cli(self, params):
+        """Sample the attached application and return its snapshots and optional merged graph."""
+        if self.state not in ("attached", "running", "paused"):
+            raise StatRemoteError("invalid_state", "Session is not attached", "sample", self.context())
+
+        if _str(params, "backend", self.backend) != self.backend:
+            raise StatRemoteError("invalid_backend", "Changing backend requires a new attachment", "sample")
+
+        paths = self._run_cli_sampling(params)
+        self.state = "running" if self.stat.isRunning() else "paused"
+
+        graphs = []
+        for path in paths:
+            graph = self.status()
+            graph.update(self._read_dot(path))
+            graphs.append(graph)
+
+        # The native loop writes the merged 3D graph last, even when individual snapshots are disabled.
+        if graphs and graphs[-1]["dot_filename"].endswith(".3D.dot"):
+            merged = graphs.pop()
+            return {"samples": graphs, "merged": merged}
+        return {"samples": graphs}
 
     def sample_multiple(self, params, progress=None):
         """Collect snapshots and export their accumulated 3D graph.
@@ -867,23 +929,10 @@ class StatSessionController(object):
 
     def jobs_list(self, params):
         """List the current user's running jobs for the Attach dialog."""
-        scheduler = _str(params, "scheduler", "auto").lower()
-        if scheduler == "auto":
-            scheduler = attach_helper.detect_flux_or_slurm()
-            if scheduler is None:
-                raise StatRemoteError("job_list_failed", "Could not detect Flux or Slurm on the server", "list")
-
-        user = pwd.getpwuid(os.geteuid()).pw_name
         try:
-            if scheduler == "flux":
-                jobs = list_flux_jobs(user, _bool(params, "recursive", True))
-            elif scheduler == "slurm":
-                jobs = attach_helper.list_jobs("Slurm", user)
-            else:
-                raise StatRemoteError("unsupported_operation", "Job listing supports Slurm and Flux", "list")
-        except RuntimeError as exc:
+            return attach_helper.running_jobs(_str(params, "scheduler", "auto"), _bool(params, "recursive", True))
+        except (ValueError, RuntimeError) as exc:
             raise StatRemoteError("job_list_failed", str(exc), "list") from exc
-        return {"jobs": jobs}
 
     def jobs_steps(self, params):
         """List running Slurm steps for a job or the current user."""
@@ -1031,6 +1080,8 @@ class StatSessionController(object):
             return self._session(params, "resume").resume()
         if method == "sessions.sample":
             return self._session(params, "sample").sample(params, progress)
+        if method == "sessions.sample_cli":
+            return self._session(params, "sample").sample_cli(params)
         if method == "sessions.sample_multiple":
             return self._session(params, "sample").sample_multiple(params, progress)
         if method == "sessions.detach":
