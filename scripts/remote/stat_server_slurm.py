@@ -13,6 +13,7 @@ and refine launcher selection where needed.
 """
 
 import getpass
+import json
 import os
 import re
 import shlex
@@ -99,6 +100,21 @@ def list_slurm_jobs(user=None):
     return jobs
 
 
+def list_slurm_steps(jobid=None, user=None):
+    """Query one allocation or list running application steps owned by the user."""
+
+    def run_command(command):
+        return subprocess.run(['sh', '-c', command], capture_output=True, text=True, timeout=10)
+
+    try:
+        discovery = SlurmJobDiscovery(run_command)
+        if jobid is not None:
+            return discovery.list_steps(jobid)
+        return discovery._running_steps(user=user or getpass.getuser())
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError('Cannot query Slurm job steps: %s' % exc) from exc
+
+
 def parse_processes(output):
     """Return top-level srun launchers, excluding STAT daemon launches.
 
@@ -137,13 +153,51 @@ class SlurmJobDiscovery(object):
     def __init__(self, run_command):
         self.run = run_command
 
-    def resolve(self, jobid):
-        """Resolve one running job, including an array or heterogeneous component.
+    def resolve(self, jobid, step_id=None):
+        """Resolve a running job or its selected step to a launcher.
 
-        Validate the requested ID and canonical scheduler record before selecting
-        batch or interactive discovery. Return launcher host/PIDs, process details,
-        job type and node list; unavailable or ambiguous job records raise.
+        Validate the requested job ID and its canonical scheduler record, including
+        array elements and heterogeneous components. Return launcher details and
+        the nodes used for server placement.
         """
+        jobid, fields = self._running_job(jobid)
+        canonical_id = fields['JobId']
+        batch_host = fields.get('BatchHost', '')
+        nodelist = fields.get('NodeList', '')
+
+        try:
+            is_batch = int(fields['BatchFlag']) > 0
+        except (KeyError, ValueError):
+            raise RuntimeError('Could not read job type for job %s' % jobid)
+
+        # An explicit step supplies its own launcher and node list within the allocation.
+        if step_id is not None:
+            steps = self._running_steps(canonical_id, jobid)
+            step = next((row for row in steps if row['id'] == step_id and row['pid'] is not None), None)
+            if step is None:
+                raise RuntimeError('Slurm step %s has no running launcher. Refresh the job steps.' % step_id)
+
+            host, processes = step['host'], [step]
+            nodelist = step['nodes'] or nodelist
+        elif is_batch:
+            if not batch_host or batch_host == '(null)':
+                raise RuntimeError('Could not resolve the batch host for job %s' % jobid)
+
+            host, processes = self._batch_launchers(canonical_id, batch_host, jobid)
+        else:
+            host, processes = self._interactive_launchers(canonical_id, jobid)
+
+        return {
+            'remote_host': host,
+            'launcher_exe': 'srun',
+            'pids': [process['pid'] for process in processes],
+            'processes': processes,
+            'is_batch': is_batch,
+            'nodelist': nodelist,
+        }
+
+    def _running_job(self, jobid):
+        """Read the canonical scheduler record for a running allocation."""
         jobid = str(jobid).strip()
         if not re.fullmatch(r'[0-9]+(?:_[0-9]+)?(?:\+[0-9]+)?', jobid):
             raise RuntimeError('A valid Slurm jobid is required')
@@ -179,23 +233,12 @@ class SlurmJobDiscovery(object):
         if not re.fullmatch(r'[0-9]+', canonical_id):
             raise RuntimeError('Could not read canonical job ID for job %s' % jobid)
 
-        batch_host = fields.get('BatchHost', '')
-        nodelist = fields.get('NodeList', '')
-        try:
-            is_batch = int(fields['BatchFlag']) > 0
-        except (KeyError, ValueError):
-            raise RuntimeError('Could not read job type for job %s' % jobid)
+        return jobid, fields
 
-        if is_batch:
-            if not batch_host or batch_host == '(null)':
-                raise RuntimeError('Could not resolve the batch host for job %s' % jobid)
-            host, processes = self._batch_launchers(canonical_id, batch_host, jobid)
-        else:
-            host, processes = self._interactive_launchers(canonical_id, jobid)
-
-        return {'remote_host': host, 'launcher_exe': 'srun',
-                'pids': [process['pid'] for process in processes],
-                'processes': processes, 'is_batch': is_batch, 'nodelist': nodelist}
+    def list_steps(self, jobid):
+        """Return running application steps in the selected allocation."""
+        jobid, fields = self._running_job(jobid)
+        return self._running_steps(fields['JobId'], jobid)
 
     def _batch_launchers(self, jobid, host, job_alias=None):
         """Match top-level srun processes on the batch host by their inherited job ID."""
@@ -219,30 +262,58 @@ class SlurmJobDiscovery(object):
         return host, [process for process in launchers
                       if process_jobs.get(process['pid']) in accepted_jobs]
 
-    def _interactive_launchers(self, jobid, job_alias=None):
-        """Find a live workload launcher from Slurm step records.
-
-        Report host failures if no attachable workload launcher is found.
-        """
-        result = self.run('scontrol -o show step %s' % shlex.quote(jobid))
+    def _running_steps(self, jobid=None, job_alias=None, user=None):
+        """Parse application steps and their launcher addresses from scontrol."""
+        command = 'scontrol --json show step'
+        target = 'job %s' % jobid if jobid is not None else 'user %s' % user
+        if jobid is not None:
+            command += ' ' + shlex.quote(jobid)
+        result = self.run(command)
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or
-                               'Could not inspect steps for job %s' % jobid)
+                               'Could not inspect steps for %s' % target)
+
+        try:
+            records = json.loads(result.stdout)['steps']
+            if not isinstance(records, list):
+                raise ValueError('expected a list of steps')
+        except (ValueError, TypeError, KeyError) as exc:
+            raise RuntimeError('Invalid scontrol JSON for %s: %s' % (target, exc)) from exc
+
+        steps = []
+        for record in records:
+            stepid = record['id']
+            parent, _, step = stepid.partition('.')
+            # Numeric steps are application workloads. Skip batch, extern, and other internal steps.
+            if not re.fullmatch(r'[0-9]+(?:\+[0-9]+)?', step):
+                continue
+            if jobid is not None and parent not in (jobid, job_alias):
+                continue
+            if user is not None and record.get('user') != user:
+                continue
+            state = record['state']
+            states = [state] if isinstance(state, str) else state
+            if 'RUNNING' not in states:
+                continue
+
+            # Keep a step visible even if Slurm has no usable launcher address for it.
+            launcher = record.get('srun') or {}
+            host, pid = launcher.get('host'), launcher.get('pid')
+            if not (isinstance(host, str) and re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', host)
+                    and type(pid) is int and pid > 0):
+                host, pid = None, None
+
+            steps.append({'id': stepid, 'name': record['name'], 'tasks': record['number_tasks'],
+                          'nodes': record['nodes'], 'host': host, 'pid': pid})
+
+        return steps
+
+    def _interactive_launchers(self, jobid, job_alias=None):
+        """Find a live workload launcher from Slurm step records."""
         hosts = {}
-        for line in result.stdout.splitlines():
-            fields = dict(token.split('=', 1) for token in line.split() if '=' in token)
-            stepid = fields.get('StepId', '')
-            if (stepid.partition('.')[0] not in {jobid, job_alias or jobid} or
-                    fields.get('State') != 'RUNNING'):
-                continue
-            if stepid.rsplit('.', 1)[-1] in ('extern', 'interactive', 'batch'):
-                continue
-            # the Slurm scheduler directly identifies the launcher for this workload step.
-            match = re.fullmatch(r'([A-Za-z0-9_.-]+):([1-9][0-9]*)',
-                                 fields.get('SrunHost:Pid', ''))
-            if match:
-                host, pid = match.groups()
-                hosts.setdefault(host, set()).add(int(pid))
+        for step in self._running_steps(jobid, job_alias):
+            if step['pid'] is not None:
+                hosts.setdefault(step['host'], set()).add(step['pid'])
 
         failures = []
         for host, pids in hosts.items():

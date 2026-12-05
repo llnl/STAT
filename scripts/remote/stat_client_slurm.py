@@ -25,10 +25,10 @@ def check_launcher(job, jobid, host, pid):
         )
 
 
-def resolve_on_login(client, jobid, selected_launcher=None):
+def resolve_on_login(client, jobid, selected_launcher=None, step_id=None):
     """Resolve the Slurm job and return a connected STAT client for its launcher host.
 
-    If a launcher was selected in the GUI, verify its host and PID against the job.
+    When given a step ID, resolve that step before verifying the launcher's host and PID.
     If the connection fails and the launcher is outside the allocation, try the first
     allocated node. Report both errors if that attempt also fails.
     """
@@ -51,7 +51,7 @@ def resolve_on_login(client, jobid, selected_launcher=None):
             candidate.close()
             raise
 
-    job = SlurmJobDiscovery(client._run_ssh).resolve(jobid)
+    job = SlurmJobDiscovery(client._run_ssh).resolve(jobid, step_id)
     launcher = job['remote_host']
     if launcher is None or not job['pids']:
         raise RuntimeError('Could not find a running launcher for job %s. '

@@ -40,7 +40,7 @@ The most typical usage is to invoke STAT on the job launcher's PID:
 
 In the native **Attach** dialog, **Running Jobs** lists jobs for the selected resource manager. **Auto** uses the available
 scheduler client. When both are installed, it uses Flux if `flux uptime` succeeds and Slurm otherwise. **Refresh Jobs**
-checks again in Auto mode. Select a Slurm job, then choose its launcher and click **Attach**.
+checks again in Auto mode. Select a Slurm application step from **Running Jobs**, then check its details under **Job Steps**.
 
 In the **Attach** dialog, select the application from **Running Jobs** or type its ID and click **Search for Job**. For a nested
 job, choose the `ALLOCATION_ID/APPLICATION_JOB_ID` row. Click **Attach** to start the Flux debug launcher and collect

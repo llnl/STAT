@@ -131,7 +131,18 @@ def jobid_to_hostname_pid(rm, jobid, remoteshell):
     return attach_helper.jobid_to_hostname_pid(rm, jobid, remoteshell)
 
 
-def get_remote_process_details(remoteshell, remotehost, pids):
+def slurm_step_command(step, remoteshell="ssh"):
+    """Read the selected srun launcher's command line, if it is still available."""
+    processes = get_remote_process_details(remoteshell, step["host"], [step["pid"]], timeout=5)
+    command = processes[0]["command_line"] if processes else ""
+
+    # The step may have ended and the PID may now belong to a different program.
+    if command and command.split(None, 1)[0].rsplit("/", 1)[-1] == "srun":
+        return command
+    return ""
+
+
+def get_remote_process_details(remoteshell, remotehost, pids, timeout=30):
     """Query only the supplied launcher PIDs, preserving their input order.
 
     Return PID, parent PID and full command line for display. Missing processes
@@ -143,7 +154,7 @@ def get_remote_process_details(remoteshell, remotehost, pids):
     pid_list = ','.join(str(pid) for pid in pids)
     try:
         command = "ps ww -o pid=,ppid=,args= -p %s" % shlex.quote(pid_list)
-        rc, stdout, _stderr = _remote_command(remoteshell, remotehost, command, timeout=30)
+        rc, stdout, _stderr = _remote_command(remoteshell, remotehost, command, timeout=timeout)
         if rc != 0:
             return []
     except (OSError, subprocess.TimeoutExpired):

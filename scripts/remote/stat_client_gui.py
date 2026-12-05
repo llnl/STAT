@@ -421,6 +421,11 @@ class RemoteGUI:
         params = {'scheduler': scheduler, 'recursive': not allocation}
         return self._run('Refreshing jobs…', self.remote.request, 'jobs.list', params)['jobs']
 
+    def _list_slurm_steps(self, jobid=None):
+        """Query running Slurm steps through Remote Connect."""
+        params = {'jobid': jobid} if jobid is not None else {}
+        return self._run('Listing job steps…', self.remote.request, 'jobs.steps', params)['steps']
+
     def on_update_job_id(self, widget, frame, dialog, entry):
         """Look up the job entered in the Attach dialog through the remote connection."""
         self.on_update_process_listing(widget, frame, dialog)
@@ -447,10 +452,27 @@ class RemoteGUI:
             except Exception as exc:
                 self.show_job_status(frame, str(exc))
             return
+
+        if scheduler == 'slurm':
+            dialog.set_sensitive(False)
+            frame.set_label('Job Steps')
+
+            try:
+                steps = self._list_slurm_steps(jobid.partition('.')[0])
+                box = gtk.VBox()
+                self.show_slurm_step_details(dialog, box, steps)
+                frame.add(box)
+                box.show_all()
+            except Exception as exc:
+                self.show_job_status(frame, str(exc))
+            finally:
+                dialog.set_sensitive(True)
+            return
+
         dialog.set_sensitive(False)
 
         try:
-            # for Slurm, find the launcher host and PIDs matching the job ID.
+            # Other resource managers resolve the job ID to launcher hosts and PIDs.
             result = self._run(
                 'Finding launcher for job %s…' % jobid, self.remote.request,
                 'jobs.resolve', {'scheduler': scheduler, 'jobid': jobid},
@@ -518,9 +540,20 @@ class RemoteGUI:
         super().pid_toggle_cb(button, pid, command)
         self.attach_button.set_sensitive(self.options['PID'] is not None)
 
+    def get_slurm_step_command(self, step):
+        """Ask the server for the selected Slurm launcher's command."""
+        params = {'jobid': self.jobid_entry.get_text().strip().partition('.')[0], 'step_id': step['id']}
+        return self._run('Reading launcher command…', self.remote.request, 'jobs.step_command', params)['command']
+
+    def select_slurm_step(self, step):
+        """Enable Attach when a Slurm step with a launcher is selected."""
+        super().select_slurm_step(step)
+        self.attach_button.set_sensitive(step is not None)
+
     def clear_launcher(self, frame):
         """Clear the launcher selection and disable Attach until a new target is ready."""
         self.flux_target = None
+        self.slurm_step_id = None
         self.options['PID'] = None
         self.options['Remote Host'] = ''
         self.rh_entry.set_text('')
@@ -557,7 +590,7 @@ class RemoteGUI:
             if jobid and self.options['Resource Manager'] == 'Flux':
                 self._use_flux_instance(self.flux_target[0])
             elif jobid and self.options['Resource Manager'] == 'Slurm':
-                self.prepare_slurm_launcher(jobid, target['remote_host'], target['pid'])
+                self.prepare_slurm_launcher(jobid.partition('.')[0], target['remote_host'], target['pid'])
 
             params = self.get_remote_params()
             if params['backend'] == 'gdb' and self.options['GDB Path'].strip():
@@ -578,15 +611,17 @@ class RemoteGUI:
 
     def prepare_slurm_launcher(self, jobid, host, pid):
         """Recheck the selected launcher through the route used for this attach."""
-        from remote.stat_client_slurm import check_launcher, resolve_on_login
-        args = self.remote_args
-        if not args.remote_server_host and self.remote.health['hostname'] != host:
-            client = self._run('Selecting server host…', resolve_on_login, self.remote.client, jobid, (host, pid))
+        from remote.stat_client_slurm import resolve_on_login
+        # Reconnect on the launcher host when the user has left server placement automatic.
+        if not self.remote_args.remote_server_host and self.remote.health['hostname'] != host:
+            client = self._run('Selecting server host…', resolve_on_login, self.remote.client, jobid,
+                               (host, pid), self.slurm_step_id)
             self.connect_client(client)
-        else:
-            job = self._run('Checking launcher…', self.remote.request, 'jobs.resolve',
-                            {'scheduler': 'slurm', 'jobid': jobid})
-            check_launcher(job, jobid, host, pid)
+            return
+
+        # The server can stay put, but the selected launcher must still own this step.
+        result = self._run('Checking launcher…', self.remote.request, 'jobs.steps', {'jobid': jobid})
+        self.check_slurm_step(result['steps'], host, pid)
 
     def _attach_remote(self, params):
         """Attach to the target, remember it for reattach, and collect the first sample."""

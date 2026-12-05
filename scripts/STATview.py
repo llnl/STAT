@@ -3559,10 +3559,11 @@ entered as a regular expression"""
         box.pack_start(hbox, False, False, 0)
         self.spinners[option] = spinner
 
-    def pack_combo_box(self, box, option):
-        """Pack a combo box into the spcified box for the specified option."""
+    def pack_combo_box(self, box, option, label_text=None):
+        """Pack an option label and combo box into the given box."""
         hbox = gtk.HBox()
-        hbox.pack_start(gtk.Label("Specify %s:" % option), False, False, 0)
+        label = gtk.Label(label=label_text or "Specify %s:" % option, xalign=0)
+        hbox.pack_start(label, False, False, 0)
         combo_box = gtk.combo_box_new_text()
         for type in self.types[option]:
             combo_box.append_text(type)
