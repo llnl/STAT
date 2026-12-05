@@ -173,8 +173,32 @@ if HAVE_FUNCTOOLS==False:
 STAT_LOGO = next((path for path in (
     os.path.join(os.path.dirname(__file__), '../../../share/stat/STATlogo.gif'),
     os.path.join(sys.prefix, 'share', 'stat', 'STATlogo.gif'),
-    os.path.join(os.path.dirname(__file__), '../STATlogo.gif'),
+    os.path.join(os.path.dirname(__file__), '..', 'data', 'icons', 'STATlogo.gif'),
 ) if os.path.isfile(path)), 'STATlogo.gif')
+
+
+def _set_application_icons():
+    """Set GTK window icons and the macOS Dock icon."""
+    try:
+        gtk.Window.set_default_icon_from_file(STAT_LOGO)
+    except Exception:
+        pass  # A missing image must not prevent the viewer from starting.
+    if sys.platform != 'darwin':
+        return
+    # GTK's Quartz backend does not set the Dock icon.
+    icon_path = os.path.join(os.path.dirname(os.path.abspath(STAT_LOGO)), 'STATDockIcon.png')
+    if not os.path.isfile(icon_path):
+        icon_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'icons', 'STATDockIcon.png')
+    try:
+        from AppKit import NSApplication, NSImage
+        image = NSImage.alloc().initWithContentsOfFile_(icon_path)
+        if image is not None:
+            NSApplication.sharedApplication().setApplicationIconImage_(image)
+    except Exception:
+        pass  # Icon setup must not prevent GUI startup.
+
+
+_set_application_icons()
 
 ## A variable to enable or disable scroll bars (not 100% functional)
 use_scroll_bars = False

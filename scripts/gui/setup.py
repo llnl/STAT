@@ -2,7 +2,7 @@
 
 The native Autotools build owns the shared GUI modules one directory above.
 Copy only those selected modules into Python builds instead of duplicating the
-sources in this package. Source archives also receive these modules, the logo
+sources in this package. Source archives also receive these modules, the icons
 and license, so wheel rebuilds need no enclosing STAT checkout.
 """
 
@@ -25,7 +25,7 @@ CLIENT_MODULES = (
     'stat_client_slurm.py',
     'stat_server_slurm.py',
 )
-RESOURCES = ('STATlogo.gif', 'LICENSE')
+RESOURCES = ('STATlogo.gif', 'STATDockIcon.png', 'LICENSE')
 
 
 def shared_path(name):
@@ -35,9 +35,12 @@ def shared_path(name):
 
 
 def resource_path(name):
-    """Locate a desktop resource in an archive or the repository root."""
+    """Locate a desktop resource in an archive, data/icons, or repository root."""
     local = SOURCE_DIR / name
-    return local if local.is_file() else SOURCE_DIR.parent.parent / name
+    if local.is_file():
+        return local
+    icon = SOURCE_DIR.parent.parent / 'data' / 'icons' / name
+    return icon if icon.is_file() else SOURCE_DIR.parent.parent / name
 
 
 def client_path(name):
