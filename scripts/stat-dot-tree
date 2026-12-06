@@ -12,8 +12,9 @@ Example:
         |-- compute @ example.c:20 [0] T=1
         `-- wait @ example.c:30 [1] T=1
 
-Bracketed lists identify the ranks sharing each call path. When available,
-T=N shows the total thread count on that path across those ranks,
+Bracketed lists identify the ranks sharing each call path. The xN suffix
+shows the total process count when it exceeds the rank count, as in [0-4]x20.
+When available, T=N shows the total thread count on that path across those ranks,
 not the number of threads per rank. Counts on successive frames are not additive.
 Missing or null thread counts are omitted.
 """
@@ -53,6 +54,18 @@ branch, final_branch, continuation, padding = (
     else ("|--", "`--", "|   ", "    ")
 )
 
+
+def rank_count(label):
+    """Count ranks in a DOT bitvector without expanding rank ranges."""
+    if not re.fullmatch(r"\[(?:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)?\]", label):
+        return None
+
+    count = 0
+    for start, end in re.findall(r"(\d+)(?:-(\d+))?", label):
+        count += int(end or start) - int(start) + 1
+    return count
+
+
 nodes, children = {}, defaultdict(list)
 # STAT writes each node or edge on its own line; this is not a general DOT parser.
 for line in args.dot.read_text().splitlines():
@@ -61,6 +74,18 @@ for line in args.dot.read_text().splitlines():
     node = re.match(r"\s*(-?\d+) \[", line)
     if edge:
         label = attrs.get("bv", "?")
+        count = attrs.get("count", "")
+        representative = attrs.get("rep", "")
+        if label == "(null)" and count.isdecimal() and representative.isdecimal():
+            label = f"{count}:[{representative}]"
+            ranks = int(count)
+        else:
+            ranks = rank_count(label)
+
+        process_count = attrs.get("pcount", "")
+        if ranks is not None and process_count.isdecimal() and int(process_count) > ranks:
+            label += f"x{process_count}"
+
         thread_count = attrs.get("tcount", "")
         if thread_count.isdecimal():
             label += f" T={thread_count}"

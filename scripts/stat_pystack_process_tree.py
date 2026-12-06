@@ -10,6 +10,7 @@ This module does not assign ranks, build labels, send signals or collect stacks.
 """
 
 import os
+import re
 
 # --- Process information from procfs ---
 
@@ -297,7 +298,7 @@ def process_tree_snapshot():
     return children
 
 
-def descendants_for_snapshot(pid, snapshot):
+def descendants_for_snapshot(pid, snapshot, exclude=()):
     """Find descendants using the batch's parent map, or live discovery when no map is supplied.
 
     Recheck whether each PID exists or is an exited task or filesystem helper
@@ -306,10 +307,11 @@ def descendants_for_snapshot(pid, snapshot):
     For {10: [11], 11: [12]}, starting at 10 returns [11, 12] if both are eligible;
     excluding helper 11 also prevents traversal into its descendants.
     """
-    if snapshot is None:
+    if snapshot is None and not exclude:
         return descendants(pid)
-
-    visited = {int(pid)}
+    if snapshot is None:
+        snapshot = process_tree_snapshot()
+    visited = {int(pid), *exclude}
     descendant_pids = []
     pending = list(snapshot.get(int(pid), ()))
 
@@ -324,3 +326,40 @@ def descendants_for_snapshot(pid, snapshot):
         pending.extend(snapshot.get(child, ()))
 
     return descendant_pids
+
+
+# Slurm's cgroup layout may vary by version and site. Match known task-directory
+# suffixes so a different mount or systemd prefix still works.
+_SLURM_TASK_PATH = re.compile(
+    r"/(?:job[_-]?\d+"            # Numeric job directory: job42, job_42 or job-42.
+    r"|s[0-9A-HJKMNP-TV-Z]{13})"  # Slurm unique ID (SLUID), e.g. sEKNKTV3WPV500.
+    r"/step_\d+/(?:user/)?"       # Numeric step, optionally followed by a user/ directory.
+    r"task_\d+$"                  # End at the task itself, not a subgroup below it.
+)
+
+
+def slurm_task_scope(pid):
+    """Return the cgroup line identifying this PID's Slurm task, or None.
+
+    Compare the entire procfs line because different jobs and steps can each
+    have a task_0. None means task membership is unknown: the cgroup record
+    may be unreadable, lack a task directory, or use an unfamiliar layout.
+    """
+    text = _read_text_file("/proc/%d/cgroup" % pid)
+    return next((line for line in text.splitlines() if _SLURM_TASK_PATH.search(line)), None)
+
+
+def target_supervisors(root, snapshot, executable):
+    """Return the target's process tree and matching supervisor PIDs.
+
+    A supervisor such as a raylet can be reparented to PID 1 and disappear
+    from the tree. If the target is at a Slurm task boundary, also look among
+    PID 1's children for the same executable in that exact task.
+    """
+    tree = [root] + descendants_for_snapshot(root, snapshot)
+    matches = [p for p in tree if os.path.basename(read_exe(p)) == executable]
+    scope = slurm_task_scope(root)
+    if scope and slurm_task_scope(read_ppid(root)) != scope:
+        matches.extend(p for p in snapshot.get(1, ()) if p not in matches
+                       and os.path.basename(read_exe(p)) == executable and slurm_task_scope(p) == scope)
+    return tree, matches

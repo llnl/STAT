@@ -571,7 +571,8 @@ StatError_t STAT_BackEnd::addPyStackTrace(unsigned int targetIndex, const char *
             prevId = 0;
             recordThread();
             // Keep one stack only for a single-process, non-threaded trace; trees still need later processes.
-            if (!(sampleType_ & STAT_SAMPLE_THREADS) && !sampleChildren && !processRankTraces)
+            // No PID marker (-1): any further stacks are threads of the same process, so skip them without -w.
+            if (!(sampleType_ & STAT_SAMPLE_THREADS) && !sampleChildren && !processRankTraces && currentProcessId < 0)
                 break;
         }
         else

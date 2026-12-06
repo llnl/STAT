@@ -56,8 +56,8 @@ fi
 cases=()
 for selection in "${selected[@]}"; do
   id="${selection%%:*}"
-  if [ "$mode" = remote ] && [[ ! "$selection" =~ ^(0[12367](:.*)?|04:serial|05:attach)$ ]]; then
-    echo "--remote supports 01–03, 04:serial, 05:attach and 06–07 (got $selection)" >&2
+  if [ "$mode" = remote ] && [[ ! "$selection" =~ ^(0[12367](:.*)?|04:serial|05:attach|1[35](:default)?)$ ]]; then
+    echo "--remote supports 01–03, 04:serial, 05:attach, 06–07, 13 and 15 (got $selection)" >&2
     exit 2
   fi
 
@@ -73,6 +73,10 @@ for selection in "${selected[@]}"; do
     09) test_dir="$root/09-torchrun-pytorch" ;;
     10) test_dir="$root/10-pytorch-multiprocessing" ;;
     11) test_dir="$root/11-pytorch-nested-launch" ;;
+    13) test_dir="$root/13-ray-tasks" ;;
+    14) test_dir="$root/14-ray-actor-roles" ;;
+    15) test_dir="$root/15-ray-detached-actors" ;;
+    16) test_dir="$root/16-ray-task-helpers" ;;
     *) echo "Unknown test: $id" >&2; exit 2 ;;
   esac
 
@@ -80,6 +84,16 @@ for selection in "${selected[@]}"; do
     echo "The Flux profile supports native tests 01–03 (got $selection)" >&2
     exit 2
   fi
+
+  case "$id" in
+    13|14) printf -v "TEST_RANKS_$id" '%d' "$NODES" ;;
+    15|16)
+      if (( NODES != 1 )); then
+        echo "Test $id requires one node" >&2
+        exit 2
+      fi
+      ;;
+  esac
 
   if [[ "$EXECUTION" = slurm || "$EXECUTION" = flux ]]; then
     setting="TEST_RANKS_$id"

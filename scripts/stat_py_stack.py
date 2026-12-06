@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import stat_pystack_process_tree as process_tree
 import stat_pystack_parser as stack_parser
+from stat_pystack_runtime_discovery import discover_targets
 
 # Regex for determining whether an executable basename is a conventional Python interpreter name.
 # Used for wrapper discovery and labels; matches python, pythonX.YY, et.
@@ -615,7 +616,7 @@ def _can_retry_with_exhaustive_search(error):
 
 
 def _trace_process(pid, root_pid, rank=None, host=None, include_threads=True, resume_stopped=False,
-                   process_rank=None, native_mode=None, retry_exhaustive=False):
+                   process_rank=None, native_mode=None, retry_exhaustive=False, group=None):
     """Collect one process and format its ancestry, optional thread labels and stack frames.
 
     Emit #process#PID once for counting; optional process_rank=(rank, world_size)
@@ -643,8 +644,10 @@ def _trace_process(pid, root_pid, rank=None, host=None, include_threads=True, re
                 ) from None
 
     traces = _run_with_optional_resume(pid, resume_stopped, sample)
-
     process_labels = _process_labels(pid, root_pid, traces)
+
+    if group:
+        process_labels.insert(0, group)
     traces_to_format = traces if include_threads else traces[:1]
 
     # Mark the process once, independently of its per-thread traces.
@@ -661,6 +664,62 @@ def _trace_process(pid, root_pid, rank=None, host=None, include_threads=True, re
         formatted.extend(trace["frames"])
         formatted.append("#endtrace")
     return formatted
+
+
+def _runtime_targets(root, snapshot, children):
+    """Select primary application processes and, if requested, their children.
+
+    For example, Ray discovery selects the driver and active workers so STAT
+    can sample work running in separate processes from the launcher.
+    If no runtime targets are found, STAT samples the target or the Python
+    application beneath its wrapper, including eligible descendants when
+    --with-children is set.
+    """
+
+    application_processes, excluded_subtree_roots = discover_targets(
+        root, snapshot, _is_python_process, _command_entrypoint, children)
+
+    # Each application process gets its own walk, even if it is another target's descendant.
+    excluded_subtree_roots.update(pid for pid, _ in application_processes)
+    targets = []
+
+    # Use discovery's role label and group each child under its owning primary PID.
+    for pid, role in application_processes:
+        targets.append((pid, pid, role))
+        if children:
+            descendants = process_tree.descendants_for_snapshot(pid, snapshot, exclude=excluded_subtree_roots)
+            targets.extend((p, pid, role) for p in descendants if _is_python_process(p))
+    return targets
+
+
+def _trace_discovered_processes(pid, include_threads, include_children, native_mode, snapshot):
+    """Return STAT-formatted stacks for discovered runtime processes, or None to use normal PyStack discovery."""
+
+    # Use the caller's process tree when available so discovery sees the same parent-child relationships.
+    if snapshot is None:
+        snapshot = process_tree.process_tree_snapshot()
+    targets = _runtime_targets(int(pid), snapshot, include_children)
+
+    if not targets:
+        return None
+
+    lines, errors = [], []
+
+    # Sample each PID separately but group its stack under its owning process and runtime role.
+    for target, root, role in targets:
+        try:
+            lines.extend(_trace_process(target, root, include_threads=include_threads,
+                                        native_mode=native_mode, group=role))
+        except RuntimeError as exc:
+            errors.append("%s: %s" % (target, exc))
+
+    # Keep partial results and report missing PIDs; raise if sampling failed without producing any stacks.
+    if errors:
+        if not lines:
+            raise RuntimeError("; ".join(errors))
+        print("STAT PyStack: omitted application processes: " + "; ".join(errors), file=sys.stderr)
+
+    return "\n".join(lines)
 
 
 def _trace_torchrun_workers(pid, include_threads, resume_stopped, include_children=False,
@@ -808,6 +867,11 @@ def get_trace(pid, resume_stopped=False, include_threads=False, native_mode=None
                               resume_stopped=resume_stopped, native_mode=native_mode,
                               process_snapshot=process_snapshot)
 
+    application_traces = _trace_discovered_processes(pid, include_threads, False, native_mode, process_snapshot)
+    # Fall back to launcher-based discovery only if the runtime supplied no targets.
+    if application_traces is not None:
+        return application_traces
+
     if not _is_python_process(pid):
         target = _find_python_app_pid_under_wrapper(pid, process_tree.descendants_for_snapshot(pid, process_snapshot))
         if target is not None:
@@ -848,6 +912,10 @@ def get_trace_tree(pid, rank=-1, host="", include_threads=True, resume_stopped=F
     )
     if worker_traces is not None:
         return worker_traces
+
+    application_traces = _trace_discovered_processes(pid, include_threads, True, native_mode, process_snapshot)
+    if application_traces is not None:
+        return application_traces
 
     all_traces = []
     errors = []

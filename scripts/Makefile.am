@@ -5,7 +5,7 @@ bin_SCRIPTS = STAT stat-cl stat-script stat-core-merger attach-helper
 
 python_PYTHON = STATmain.py stat_merge_base.py STATmerge.py core_file_merger.py bg_core_backtrace.py attach_helper.py STAThelper.py
 python_PYTHON += stat_build_info.py
-python_PYTHON += stat_py_stack.py stat_pystack_parser.py stat_pystack_process_tree.py
+python_PYTHON += stat_py_stack.py stat_pystack_parser.py stat_pystack_process_tree.py stat_pystack_runtime_discovery.py
 
 if ENABLE_GDB
 python_PYTHON += stat_cuda_gdb.py cuda_gdb.py gdb.py roc_gdb.py oneapi_gdb.py

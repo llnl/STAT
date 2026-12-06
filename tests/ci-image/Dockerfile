@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && /opt/stat-workloads/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
 
 # Register Python ranks for OpenMPI's MPIR table without changing workload entrypoints.
-RUN --mount=type=cache,target=/root/.cache/pip /opt/stat-workloads/bin/pip install mpi4py
+RUN --mount=type=cache,target=/root/.cache/pip /opt/stat-workloads/bin/pip install mpi4py ray==2.60.1
 COPY tests/ci-image/stat_mpi_register.py tests/ci-image/stat_mpi_register.pth \
     /opt/stat-workloads/lib/python3.12/site-packages/
 

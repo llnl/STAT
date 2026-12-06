@@ -16,6 +16,7 @@ stat_introduction
 stat_overview
 stat_dependencies
 stat_description
+ray-support
 statview_description
 statgui_description
 stat_gpu_debugging

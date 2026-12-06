@@ -23,6 +23,24 @@ Each README contains executable JSON expectations. The shared validator checks e
 snapshot for rank coverage, connected call paths and expected process/thread counts.
 See [check syntax](TEST-CHECKS-FORMAT.md) to change an expectation or recheck saved results.
 
+### Ray workloads
+
+Tests [13](13-ray-tasks/README.md) through [16](16-ray-task-helpers/README.md) exercise tasks, actor roles,
+detached actors and task helpers. For a scheduler-free run, install Ray in the workload Python environment
+and set `PYTHON` in the local profile to that interpreter. The CI image includes Ray in `/opt/stat-workloads`
+for both Docker and Enroot.
+
+```bash
+python3 -m venv ray-venv
+ray-venv/bin/python -m pip install ray==2.60.1
+PYTHON="$PWD/ray-venv/bin/python" bash tests/integration/run-tests.sh \
+  --config tests/integration/config-local-cluster.sh 13 14 15 16
+```
+
+Use `--plain` to check workload completion or select a single capture such as `16:child-children`.
+For Slurm, use the Slurm profile with one node for the full matrix. Tests 13 and 14 also support one driver per node
+across multiple nodes. Reserve at least two CPUs per worker slot for test 14, which runs two actors per slot.
+
 ## Docker and Enroot
 
 Build the dependency image and install the checkout using the commands in
@@ -115,6 +133,8 @@ export STAT_PREFIX=/path/to/stat-install
 export STAT_TEST_REMOTE_LOGIN=user@localhost
 bash tests/integration/run-tests.sh --config tests/integration/config-local-cluster.sh --remote 01 02 03
 ```
+
+With Ray installed in the workload Python environment, use `--remote 13 15` to check Ray task and detached actor sampling over SSH.
 
 CI step 3.7 runs scenario 12 directly to check the Remote Connect session lifecycle, including detach, shutdown, and client EOF.
 
