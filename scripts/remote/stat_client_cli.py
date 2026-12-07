@@ -50,14 +50,15 @@ from datetime import datetime
 
 from remote.stat_cl_options import add_connection_arguments
 from remote.stat_client_connection import StatRemoteClient, StatRemoteClientError, resolve_flux_job
+from remote.stat_client_slurm import resolve_on_login
 
 
-def build_client(args):
+def build_client(args, discovery=False):
     """Create the SSH client using the selected server command or installation prefix."""
     command = StatRemoteClient.command_for_prefix(args.remote_prefix) if args.remote_prefix else "stat-gui-server"
     return StatRemoteClient.ssh(
         args.remote_login, command, ssh_options=args.ssh_option, remote_prefix=args.remote_prefix,
-        remote_server_host=args.remote_server_host, flux_allocation=args.flux_allocation)
+        remote_server_host=args.remote_server_host, flux_allocation=args.flux_allocation, discovery=discovery)
 
 
 def print_json(data, output_dir=None, stdout_data=None):
@@ -263,20 +264,20 @@ def collect_samples(client, args, params, output_dir):
 
 def run_command(args, parser):
     """Run one parsed command and close its SSH connection."""
-    # one connection owns this command; close it even after a server or sampling error.
-    client = build_client(args)
+    job_target = args.command == "sample" and args.jobid is not None
+    discovery = not args.flux_allocation and (args.command in ("status", "version", "list-jobs") or job_target)
+    client = build_client(args, discovery=discovery)
     output_dir = None
+
     try:
         if args.command == "list-jobs":
-            # pass an explicit scheduler through, or let the server choose unless scoped to Flux.
             scheduler = args.scheduler or ("flux" if args.flux_allocation else "auto")
             if args.flux_allocation and scheduler != "flux":
                 parser.error("--flux-allocation requires Flux job listing")
 
-            # keep the architecture check and skip the health request that probes both schedulers.
-            if args.remote_prefix:
+            # A scoped Flux connection starts the native server inside the allocation.
+            if not client.discovery and args.remote_prefix:
                 client.check_remote_prefix_architecture(args.remote_prefix)
-
             print_json(client.request("jobs.list", {"scheduler": scheduler, "recursive": not args.flux_allocation}))
             return 0
 
@@ -303,12 +304,17 @@ def run_command(args, parser):
                 job = resolve_flux_job(rows, args.jobid)
                 allocation, args.jobid = job.get('allocation'), job['jobid']
 
-                # reconnect inside the allocation that owns this nested job.
-                if allocation:
-                    client.close()
-                    args.flux_allocation = allocation
-                    client = build_client(args)
-                    client.ensure_remote_server()
+                args.flux_allocation = allocation
+
+            # Job browsing uses the host Python. Start native STAT only after locating the target.
+            if client.discovery:
+                if scheduler == "slurm" and not args.remote_server_host:
+                    server = resolve_on_login(client, args.jobid)
+                else:
+                    server = build_client(args)
+                client.close()
+                client = server
+                client.ensure_remote_server()
 
             params.update({"mode": "jobid", "jobid": args.jobid, "scheduler": scheduler})
         elif args.create:

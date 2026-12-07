@@ -25,8 +25,9 @@ For a manual protocol check, send this line on stdin::
     {"id": 1, "method": "health", "params": {}}
 
 The server replies with the same id, ok=true and its version/capabilities.
-The CLI exposes this check as status. Close stdin or send server.shutdown
-to end a manual session. Use the remote client for sampling and detach.
+Remote Connect --status sends this health request to the discovery server on
+the login host, or to the server inside a specified Flux allocation. Close stdin or
+send server.shutdown to end a manual session.
 """
 
 from __future__ import print_function
@@ -37,7 +38,7 @@ import os
 import sys
 import traceback
 
-from remote.stat_server_session import StatSessionController, StatRemoteError
+from remote.stat_server_control import DiscoveryController, StatRemoteError
 
 
 class JsonStdioServer(object):
@@ -161,12 +162,19 @@ def _prepare_stdio():
 def main(argv=None):
     """Parse startup options and run the connection-owned stdio server."""
     parser = argparse.ArgumentParser(description="Run the STAT remote stdio JSON server.")
-    parser.parse_args(argv)
+    parser.add_argument("--discovery", action="store_true", help="serve discovery requests using the host Python")
+    args = parser.parse_args(argv)
 
     protocol_input, protocol_output = _prepare_stdio()
-    server = JsonStdioServer(
-        StatSessionController(), input_stream=protocol_input,
-        protocol_output=protocol_output)
+
+    if args.discovery:
+        controller = DiscoveryController()
+    else:
+        # Importing the sampling controller loads the native bindings on this host.
+        from remote.stat_server_session import StatSessionController
+        controller = StatSessionController()
+
+    server = JsonStdioServer(controller, input_stream=protocol_input, protocol_output=protocol_output)
     server.serve_requests()
     return 0
 

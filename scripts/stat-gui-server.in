@@ -34,6 +34,11 @@ detect_frontend_connect_host() {
 }
 
 datarootdir=@datarootdir@
+if test "$1" = "--discovery"; then
+    # Use configured scheduler paths, but keep native libraries out of the login host's Python.
+    PATH=$( . "@datadir@/@PACKAGE@/stat-env.sh"; printf '%s' "$PATH" )
+    PYTHONPATH="@pythondir@" exec python3 -m remote.stat_server --discovery
+fi
 . "@datadir@/@PACKAGE@/stat-env.sh"
 
 if test -z "$DYNINSTAPI_RT_LIB" ; then

@@ -47,14 +47,12 @@ closes while the job is attached, the server also attempts to detach.
 from __future__ import print_function
 
 import os
-import socket
-import shutil
 import sys
 import time
 import uuid
 import ctypes
 
-from stat_build_info import STAT_VERSION, GIT_COMMIT, GIT_DIRTY
+from remote.stat_server_control import DiscoveryController, StatRemoteError, _bool, _str, _scheduler
 
 from remote import stat_server_helpers as attach_helper
 from remote.stat_server_flux import FluxDebugHelper
@@ -137,60 +135,12 @@ NATIVE_WAIT_TIMEOUT_SECONDS = 600
 NATIVE_POLL_INTERVAL_SECONDS = 0.05
 
 
-class StatRemoteError(Exception):
-    """Describe a remote operation failure with actionable context.
-
-    The server turns this error into a response; session cleanup remains the
-    responsibility of the caller.
-    """
-
-    def __init__(self, code, message, phase=None, context=None):
-        Exception.__init__(self, message)
-        self.code = code
-        self.message = message
-        self.phase = phase
-        self.context = context or {}
-
-    def to_dict(self):
-        """Return the error fields consumed by the JSON protocol layer."""
-        return {
-            "code": self.code,
-            "message": self.message,
-            "phase": self.phase,
-            "context": self.context,
-        }
-
-
-def _bool(params, key, default=False):
-    """Read a boolean option, accepting the existing textual true values."""
-    value = params.get(key, default)
-    if isinstance(value, str):
-        return value.lower() in ("1", "true", "yes", "on")
-    return bool(value)
-
-
 def _int(params, key, default):
     """Read an integer option or return a structured parameter error."""
     try:
         return int(params.get(key, default))
     except (TypeError, ValueError, OverflowError):
         raise StatRemoteError("invalid_params", "%s must be an integer" % key)
-
-
-def _str(params, key, default=""):
-    """Read a string option, treating None as the default."""
-    value = params.get(key, default)
-    if value is None:
-        return default
-    return str(value)
-
-
-def _scheduler(params):
-    """Translate scheduler selection failures into protocol parameter errors."""
-    try:
-        return attach_helper.select_scheduler(_str(params, "scheduler", "auto"))
-    except ValueError as exc:
-        raise StatRemoteError("invalid_scheduler", str(exc), "resolve") from exc
 
 
 def _stat_error(stat, code, phase, message, context=None):
@@ -900,7 +850,7 @@ class StatSession(object):
         return data
 
 
-class StatSessionController(object):
+class StatSessionController(DiscoveryController):
     """Route remote requests and manage the server's application session.
 
     Only one live attachment is allowed because native STAT frontends share
@@ -911,90 +861,8 @@ class StatSessionController(object):
         self.session = None
 
     def health(self):
-        # native frontends share graph tables; even a temporary one can invalidate
-        # an attached session when destroyed. Health must not construct one.
-        """Report server capabilities without constructing a native frontend."""
-        return {
-            "hostname": socket.gethostname(),
-            "user": os.environ.get("USER"),
-            "stat_version": STAT_VERSION,
-            "git_commit": GIT_COMMIT,
-            "git_dirty": GIT_DIRTY,
-            "cuda_quick": STAT_SAMPLE_CUDA_QUICK is not None,
-            "supported_backends": list(SUPPORTED_BACKENDS),
-            "job_schedulers": [name for name, command in (("slurm", "squeue"), ("flux", "flux"))
-                               if shutil.which(command)],
-            "scheduler": attach_helper.detect_flux_or_slurm() or "unknown",
-        }
-
-    def jobs_list(self, params):
-        """List the current user's running jobs for the Attach dialog."""
-        try:
-            return attach_helper.running_jobs(_str(params, "scheduler", "auto"), _bool(params, "recursive", True))
-        except (ValueError, RuntimeError) as exc:
-            raise StatRemoteError("job_list_failed", str(exc), "list") from exc
-
-    def jobs_steps(self, params):
-        """List running Slurm steps for a job or the current user."""
-        from remote.stat_server_slurm import list_slurm_steps
-
-        jobid = _str(params, "jobid")
-        try:
-            if jobid:
-                return {"steps": list_slurm_steps(jobid)}
-            user = pwd.getpwuid(os.geteuid()).pw_name
-            return {"steps": list_slurm_steps(user=user)}
-        except RuntimeError as exc:
-            raise StatRemoteError("job_steps_failed", str(exc), "list", {"jobid": jobid}) from exc
-
-    def jobs_step_command(self, params):
-        """Read one launcher's command after checking that its step still exists."""
-        step_id = _str(params, "step_id")
-        if not step_id:
-            raise StatRemoteError("invalid_params", "step_id is required", "resolve")
-
-        steps = self.jobs_steps(params)["steps"]
-        step = next((step for step in steps if step["id"] == step_id), None)
-
-        # Both cases tell the GUI to clear the selected launcher.
-        if step is None or step["pid"] is None:
-            raise StatRemoteError(
-                "launcher_unavailable", "Slurm step %s has no running launcher. Refresh the job steps." % step_id,
-                "resolve",
-            )
-
-        return {"command": attach_helper.slurm_step_command(step)}
-
-    def jobs_resolve(self, params):
-        """Resolve a scheduler job into launcher host, PIDs and command lines."""
-        jobid = _str(params, "jobid")
-        if not jobid:
-            raise StatRemoteError("invalid_params", "jobid is required", "resolve")
-        scheduler = _scheduler(params)
-        if scheduler == "flux":
-            raise StatRemoteError("unsupported_operation", "Use sessions.attach with a Flux job ID", "resolve")
-        try:
-            remote_host, launcher_exe, pids = attach_helper.jobid_to_hostname_pid(
-                scheduler, jobid, "ssh")
-        except RuntimeError as exc:
-            raise StatRemoteError("launcher_lookup_failed", str(exc), "resolve",
-                                  {"jobid": jobid}) from exc
-
-        if remote_host is None or not pids:
-            raise StatRemoteError(
-                "job_resolve_failed", "No running launcher found for job %s. Retry after the workload step starts." % jobid,
-                "resolve", {"jobid": jobid})
-        processes = attach_helper.get_remote_process_details(
-            "ssh",
-            remote_host,
-            pids,
-        )
-        return {
-            "remote_host": remote_host,
-            "launcher_exe": launcher_exe,
-            "pids": pids,
-            "processes": processes,
-        }
+        """Report the capabilities of the native bindings on the sampling host."""
+        return self._health(SUPPORTED_BACKENDS, STAT_SAMPLE_CUDA_QUICK is not None)
 
     def create_session(self, params, progress=None):
         # a frontend owns process-global native state. Keep failed cleanup owned
@@ -1059,19 +927,6 @@ class StatSessionController(object):
         the same cleanup path as connection closure.
         """
         params = params or {}
-        if method == 'server.shutdown':
-            self.close_session()
-            return {'shutdown': True}
-        if method == "health":
-            return self.health()
-        if method == "jobs.list":
-            return self.jobs_list(params)
-        if method == "jobs.steps":
-            return self.jobs_steps(params)
-        if method == "jobs.step_command":
-            return self.jobs_step_command(params)
-        if method == "jobs.resolve":
-            return self.jobs_resolve(params)
         if method == "sessions.attach":
             return self.create_session(params, progress)
         if method == "sessions.pause":
@@ -1093,7 +948,7 @@ class StatSessionController(object):
             return self._session(params, "status").status()
         if method == "sources.get":
             return self._session(params, "source").source(params)
-        raise StatRemoteError("unknown_method", "Unknown method %s" % method)
+        return super().dispatch(method, params, progress)
 
     def close_session(self):
         """Release the session, retaining ownership if detach needs a retry."""

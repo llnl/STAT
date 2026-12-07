@@ -133,6 +133,7 @@ class StatRemoteClient(object):
         self.remote_prefix = remote_prefix
         self.remote_server_host = remote_server_host
         self.remote_command = argv[-1] if argv else None
+        self.discovery = False
         self.remote_ready = False
         self.architecture_verified_host = None
         self.remote_health = None
@@ -141,11 +142,14 @@ class StatRemoteClient(object):
 
     @classmethod
     def ssh(cls, remote_login, remote_command="stat-gui-server", ssh_options=None,
-            remote_prefix=None, remote_server_host=None, flux_allocation=None):
+            remote_prefix=None, remote_server_host=None, flux_allocation=None, discovery=False):
         """Configure SSH; the server starts lazily on the first request."""
         client = cls([], remote_login, ssh_options, remote_prefix,
                      remote_server_host)
         client.flux_allocation = flux_allocation
+        client.discovery = discovery
+        if discovery:
+            client.request_timeout = SSH_OPERATION_TIMEOUT_SECONDS
         if flux_allocation is not None:
             # the server wrapper loads its runtime environment before calling flux proxy.
             remote_command = "%s --flux-allocation %s" % (remote_command, shlex.quote(flux_allocation))
@@ -165,9 +169,10 @@ class StatRemoteClient(object):
 
     def _rebuild_ssh_argv(self):
         """Build the persistent server command using the selected SSH route."""
+        command = self.remote_command + " --discovery" if self.discovery else self.remote_command
         self.argv = remote_shell_argv(
             self.remote_login,
-            self._server_command(self.remote_command, self.remote_server_host),
+            self._server_command(command, self.remote_server_host),
             options=self.ssh_options)
 
     def _run_ssh(self, command, server_host=None, timeout=SSH_OPERATION_TIMEOUT_SECONDS):
@@ -235,7 +240,7 @@ class StatRemoteClient(object):
         if self.remote_ready:
             return
         server_host = self.remote_server_host or self.remote_login
-        if (self.remote_prefix is not None and
+        if (not self.discovery and self.remote_prefix is not None and
                 self.architecture_verified_host != server_host):
             self.check_remote_prefix_architecture(self.remote_prefix)
         self.remote_health = self.request("health")
@@ -388,6 +393,10 @@ class StatRemoteClient(object):
             while reader.is_alive():
                 reader.join(RESPONSE_POLL_INTERVAL_SECONDS)
                 if time.monotonic() >= deadline:
+                    if self.discovery:
+                        proc.terminate()
+                        self.close()
+                        raise RuntimeError("Remote discovery timed out waiting for %s" % method)
                     self.close()
                     raise RuntimeError("Timed out waiting for remote STAT %s; "
                                        "remote cleanup is unconfirmed" % method)

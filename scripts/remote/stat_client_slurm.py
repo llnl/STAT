@@ -6,14 +6,11 @@
 Slurm can be queried from a login host whose CPU architecture differs from
 the compute nodes. For example, an x86-64 login host can report a job
 running on AArch64 nodes, where an AArch64 STAT installation can run.
-The GUI uses SSH through the login host to start STAT on a suitable node
-in the allocation and sends attach and sampling requests there.
+The GUI and CLI use SSH through the login host to start STAT on a suitable node
+in the allocation and send attach and sampling requests there.
 """
 
-import shlex
-
 from remote.stat_client_connection import StatRemoteClient
-from remote.stat_server_slurm import SlurmJobDiscovery
 
 
 def check_launcher(job, jobid, host, pid):
@@ -40,7 +37,7 @@ def resolve_on_login(client, jobid, selected_launcher=None, step_id=None):
             client.remote_command,
             client.ssh_options,
             client.remote_prefix,
-            host,
+            client.remote_server_host if host == client.remote_health["hostname"] else host,
         )
 
         # The SSH client starts the server on its first health request.
@@ -51,37 +48,26 @@ def resolve_on_login(client, jobid, selected_launcher=None, step_id=None):
             candidate.close()
             raise
 
-    job = SlurmJobDiscovery(client._run_ssh).resolve(jobid, step_id)
+    params = {'scheduler': 'slurm', 'jobid': jobid, 'placement': True}
+    if step_id:
+        params['step_id'] = step_id
+    job = client.request('jobs.resolve', params)
     launcher = job['remote_host']
-    if launcher is None or not job['pids']:
-        raise RuntimeError('Could not find a running launcher for job %s. '
-                           'Start a Slurm workload, then refresh processes.' % jobid)
     if selected_launcher is not None:
         check_launcher(job, jobid, *selected_launcher)
 
     try:
         return connect(launcher)
     except Exception as launcher_error:
-        nodelist = job['nodelist']
-        if not nodelist or nodelist == launcher:
+        if job.get('fallback_error'):
+            raise RuntimeError(f"{launcher}: {launcher_error}. {job['fallback_error']}") from launcher_error
+        fallback = job.get('fallback_host')
+        if not fallback:
             raise
-
-        # Look for a fallback only when the launcher is outside the allocation.
-        result = client._run_ssh('scontrol show hostnames %s' % shlex.quote(nodelist))
-        if result.returncode:
-            detail = result.stderr.strip() or 'Could not expand Slurm node list'
-            raise RuntimeError(
-                f'Cannot start STAT for job {jobid} on {launcher}: {launcher_error}. {detail}'
-            ) from launcher_error
-
-        nodes = result.stdout.split()
-        if not nodes or launcher in nodes:
-            raise
-
         try:
-            return connect(nodes[0])
+            return connect(fallback)
         except Exception as node_error:
             raise RuntimeError(
                 f'Cannot start STAT for job {jobid}. '
-                f'{launcher}: {launcher_error}. {nodes[0]}: {node_error}'
+                f'{launcher}: {launcher_error}. {fallback}: {node_error}'
             ) from node_error
