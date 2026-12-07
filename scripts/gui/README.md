@@ -2,7 +2,8 @@
 
 The standalone Python GUI can be installed without building STAT, Dyninst, LaunchMON, MRNet or GraphLib.
 Use it to view saved call graphs or [connect to a STAT server over SSH](../../doc/remote-connect.md).
-The package also installs `stat-remote-cl` for remote sampling from a terminal without a graphical display.
+The package also installs `stat-cl` for sampling from a terminal with `--remote-login user@login-host`.
+Local sampling requires a native STAT installation.
 
 ## Installing the GUI and its dependencies
 

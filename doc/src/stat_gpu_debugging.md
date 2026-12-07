@@ -37,7 +37,7 @@ From your desktop remote CLI, the `status` command shows which sampling backends
 In this example, `gdb` in `supported_backends` confirms GDB support:
 
 ```bash
-$ stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat status
+$ stat-cl --remote-login user@login-host --remote-prefix /opt/stat --status
   ...
   "supported_backends": ["dyninst", "pystack", "gdb"]
   ...
@@ -137,11 +137,11 @@ The `?` is the unresolved device function name in CUDA Quick. . A location of `0
 
 ## Remote Connect CLI
 
-Use `sample-job` with `--backend gdb` to sample the job. It collects one snapshot with source line numbers by default:
+Use `--attach-job` with `--backend gdb`. Request one snapshot with source lines using `--traces 1 --with-line`:
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat \
-  sample-job JOBID --backend gdb --gdb-path /usr/bin/gdb
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat \
+  --attach-job JOBID --traces 1 --with-line --backend gdb --gdb-path /usr/bin/gdb
 ```
 
 With `/usr/bin/gdb`, the sample contains only the host stacks. In below example, both ranks are waiting in `cudaDeviceSynchronize`:
@@ -156,8 +156,8 @@ With `/usr/bin/gdb`, the sample contains only the host stacks. In below example,
 For CUDA device stacks, use the CUDA-GDB executable on the cluster with `--gdb-path` and add `--with-device-threads`:
 
 ```bash
-stat-gui-remote-cli --remote-login user@login-host --remote-prefix /opt/stat \
-  sample-job JOBID --backend gdb --with-device-threads \
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat \
+  --attach-job JOBID --traces 1 --with-line --backend gdb --with-device-threads \
   --gdb-path /usr/local/cuda/bin/cuda-gdb
 ```
 

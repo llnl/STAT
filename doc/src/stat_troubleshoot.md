@@ -72,7 +72,7 @@ failed.
   compute node. If the job just started, retry after the prolog finishes.
 - **Launcher or daemon errors.** Messages such as `Failed to launch STAT daemons` and `1 daemons reported an error`
   may need more context. If the error persists after the workload starts, save the terminal diagnostics and rerun with
-  `--remote-log-dir <absolute-shared-path>` to collect remote logs.
+  `--log-dir <absolute-shared-path> --log FE --log BE --log SWERR` to collect remote logs.
 - **Nested launchers.** If PyStack sees launcher or wrapper frames and the application runs in child processes,
   enable child-process sampling in the GUI or pass `--with-children` to the CLI. To sample a specific phase, wait
   for the application log to show that phase before attaching.

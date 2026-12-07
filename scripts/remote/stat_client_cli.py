@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Control a STAT server over SSH without opening the GUI.
+"""Use Remote Connect from stat-cl to sample applications on the cluster.
 
 Connection options:
     --remote-login USER@HOST       Required hostname to SSH to the cluster head node.
@@ -11,35 +11,30 @@ Connection options:
     --ssh-option ARG               Extra SSH argument (only needed for non-default SSH config).
     --remote-server-host HOST      Optional second SSH hop from the remote login (only needed to connect with compute nodes directly).
 
-Commands:
-    list-jobs                     List running Slurm or Flux applications as JSON.
-    status                        Report STAT server side version and supported backends.
-    sample-process PID            Sample given job launcher by PID, or one process with --serial.
-    sample-job JOBID              Discover the launcher by job ID (e.g. slurm) and sample its ranks.
+Use --list-jobs to discover applications and --status to query server capabilities.
+Attach by job ID, launcher PID, or --serial for a serial process.
 
 Dyninst is the default backend. Use --backend pystack on a PyStack-enabled
 server. PyStack supports --native for C/C++ frames and --with-children for
 descendant processes.
 
-Sampling options include --samples, --with-threads, --sample-type and
---trace-frequency for the run time between snapshots in milliseconds. Advanced controls are --num-retries, --retry-freq
-(delay in microseconds) and --max-threads-per-daemon.
-
-sample-job defaults to --scheduler auto. When both flux and squeue are available, the server selects Flux
-if flux uptime succeeds and Slurm otherwise. Use --scheduler to choose explicitly.
+Use the native stat-cl sampling options. --attach-job defaults to --scheduler auto.
+When both flux and squeue are available, the server selects Flux if flux uptime
+succeeds and Slurm otherwise. Use --scheduler to choose explicitly.
+Use --flux-allocation to enter a nested Flux instance.
 
 Examples using the installed CLI:
-    stat-remote-cl --remote-login user@cluster status
-    stat-remote-cl --remote-login user@server --remote-prefix /opt/stat \\
-        sample-process 12345 --serial --backend dyninst
-    stat-remote-cl --remote-login user@login-host \\
-        sample-job JOBID --scheduler slurm --backend pystack --native --with-children \\
-        --samples 2 --output-dir ./job-samples
-    stat-remote-cl --remote-login user@login-host --flux-allocation ALLOCATION_ID \\
-        sample-job APPLICATION_JOB_ID --scheduler flux --samples 2
+    stat-cl --remote-login user@cluster --status
+    stat-cl --remote-login user@server --remote-prefix /opt/stat \\
+        --backend dyninst --serial 12345
+    stat-cl --remote-login user@login-host \\
+        --attach-job JOBID --scheduler slurm --backend pystack --native --with-children \\
+        --traces 2 --output-dir ./job-samples
+    stat-cl --remote-login user@login-host --flux-allocation ALLOCATION_ID \\
+        --attach-job APPLICATION_JOB_ID --scheduler flux --traces 2
 
-Sampling prints the local and remote result locations as JSON. Add -v for session details and graph paths,
-or -vv for the full response including DOT text. The client saves response.json and DOT files under
+Sampling prints the local and remote result locations as JSON. Use --response-detail paths for session details and graph paths,
+or --response-detail full for the full response including DOT text. The client saves response.json and DOT files under
 ./stat_results/run-* by default. Use --output-dir DIR to select an exact directory.
 """
 
@@ -50,13 +45,11 @@ import json
 import os
 import sys
 import tempfile
+import time
 from datetime import datetime
 
+from remote.stat_cl_options import add_connection_arguments
 from remote.stat_client_connection import StatRemoteClient, StatRemoteClientError, resolve_flux_job
-
-# the remote server checks which of these backends its build provides.
-SUPPORTED_BACKENDS = ("dyninst", "pystack", "gdb")
-DEFAULT_BACKEND = "dyninst"
 
 
 def build_client(args):
@@ -78,17 +71,17 @@ def print_json(data, output_dir=None, stdout_data=None):
     print(text, end="")
 
 
-def sampling_response_for_stdout(response, verbosity, server_host):
-    """Return result locations by default, session details at -v, or the full response at -vv."""
-    if verbosity == 0:
-        sample = response["samples"][0]
+def sampling_response_for_stdout(response, detail, server_host):
+    """Format the Remote Connect result independently of diagnostic verbosity."""
+    if detail in (None, "summary"):
+        sample = response["samples"][0] if response["samples"] else response["merged"]
         return {
             "output_dir": response["output_dir"],
             "remote_host": server_host,
             "remote_output_dir": sample.get("out_dir") or os.path.dirname(sample["dot_filename"]),
             "response_file": os.path.join(response["output_dir"], "response.json"),
         }
-    if verbosity >= 2:
+    if detail == "full":
         return response
 
     def without_dot_text(graph):
@@ -133,7 +126,9 @@ def common_sample_params(args):
     """Translate shared CLI sampling options into server request parameters."""
     # keep protocol field names separate from the user-facing CLI option names.
     params = {
+        "cli_sampling": True,
         "backend": args.backend,
+        "gdb_path": args.gdb_path,
         "cuda_quick": args.cuda_quick,
         "with_threads": args.with_threads,
         "with_device_threads": args.with_device_threads,
@@ -145,33 +140,37 @@ def common_sample_params(args):
         "retry_freq": args.retry_freq,
         "max_threads_per_daemon": args.max_threads_per_daemon,
     }
-    if args.gdb_path is not None:
-        params["gdb_path"] = args.gdb_path
-    if args.remote_log_dir:
-        params.update(
-            log_frontend=True,
-            log_backend=True,
-            log_swerr=True,
-            log_dir=args.remote_log_dir,
-        )
+    params.update(python_trace=args.python_trace, with_openmp=args.with_openmp,
+                  cp_policy=args.cp_policy, daemons_per_node=args.daemonspernode,
+                  verbosity=args.verbosity, output_job_id=args.output_job_id,
+                  tool_daemon_path=args.tool_daemon_path, filter_path=args.filter_path,
+                  communication_nodes=args.nodes, nodes_file=args.nodesfile)
+
+    if len(args.frame_details) > 1:
+        params["frame_details"] = args.frame_details
+
+    if args.countrep:
+        params["edge_type"] = "count and representative"
+    if args.procs is not None:
+        params["comm_procs_per_node"] = args.procs
+
+    for kind, value in (("depth", args.depth), ("max fanout", args.fanout), ("custom", args.usertopology)):
+        if value is not None:
+            params.update(topology_type=kind, topology=str(value))
+
+    if args.logdir:
+        params["log_dir"] = args.logdir
+        params["use_mrnet_printf"] = args.mrnetprintf
+        for component in args.log:
+            key = {"FE": "frontend", "BE": "backend"}.get(component, component.lower())
+            params["log_" + key] = True
     return params
-
-
-def add_connection_arguments(parser):
-    """Register SSH options for the remote CLI and headless GUI listing."""
-    parser.add_argument("--remote-login", required=True, help="SSH login to cluster head node, e.g. user@login-node")
-    parser.add_argument("--remote-server-host",
-                        help="run the server through a second SSH hop from --remote-login")
-
-    parser.add_argument("--flux-allocation", help="Flux allocation ID to proxy into before starting the server")
-    parser.add_argument("--remote-prefix", help="Path on cluster head node to STAT installation directory")
-    parser.add_argument("--ssh-option", action="append", default=[], help="extra ssh option/argument; repeat for multiple args")
 
 
 def add_listing_arguments(parser):
     """Register the scheduler preference for job listing."""
     parser.add_argument("--scheduler", choices=("slurm", "flux"),
-                         help="scheduler to list (default: check for Slurm, then Flux on the server)")
+                         help="scheduler to list (default: detect the scheduler on the server)")
 
 
 def wants_job_list(argv):
@@ -205,115 +204,61 @@ def gui_list_jobs(argv, prog="stat-gui"):
 
 
 def main(argv=None):
-    """Run one SSH command and release the session and transport before returning."""
-    argv = sys.argv[1:] if argv is None else argv
-    prog = "stat-remote-cl"
-    if "--list-jobs" in argv:
-        return gui_list_jobs(argv, prog=prog)
+    """Run the shared stat-cl entry point with these arguments."""
+    from remote.stat_cl_entry import run
+    return run(sys.argv[1:] if argv is None else argv)
 
-    parser = argparse.ArgumentParser(prog=prog, description="Sample applications over SSH using STAT Remote Connect.")
-    add_connection_arguments(parser)
-    parser.epilog = "Use --list-jobs [--scheduler slurm|flux] to list running jobs."
 
-    subparsers = parser.add_subparsers(dest="command")
+def collect_samples(client, args, params, output_dir):
+    """Attach, save the requested graphs, and detach before returning the response."""
+    # Delay attachment to an existing application while it is still running.
+    if args.sleep and not args.create:
+        time.sleep(args.sleep)
 
-    subparsers.add_parser("status", help="show server version and supported backends")
+    attach_result = client.request("sessions.attach", params)
+    session_id = attach_result["session_id"]
+    outputs = {"attach": attach_result, "samples": [], "output_dir": output_dir}
 
-    listing = subparsers.add_parser("list-jobs", help="list your running Slurm or Flux jobs as JSON")
-    add_listing_arguments(listing)
+    try:
+        # A newly launched application starts paused and must resume before the delay.
+        if args.create:
+            client.request("sessions.resume", {"session_id": session_id})
+            if args.sleep:
+                time.sleep(args.sleep)
 
-    # scheduler selection applies only to job-ID discovery, not PID-based sampling.
-    sample_job = subparsers.add_parser("sample-job", help="sample ranks belonging to a scheduler job")
-    sample_job.add_argument("jobid")
-    sample_job.add_argument(
-        "--scheduler", default="auto", choices=("auto", "slurm", "lsf", "alps", "flux"),
-        help="by default, use the supported scheduler on the cluster's PATH. "
-             "If none or several are found, choose a scheduler explicitly. --flux-allocation selects Flux.")
-
-    sample_process = subparsers.add_parser("sample-process", help="sample an MPI launcher or a serial process")
-    sample_process.add_argument("pid", type=int, help="launcher PID on the server host")
-    # without --serial, the PID identifies an MPI launcher whose registered ranks are sampled.
-    sample_process.add_argument("--serial", action="store_true", help="attach directly to one process")
-
-    # both attach modes use the same graph format and stack-walk controls.
-    for sample_parser in (sample_job, sample_process):
-        sample_parser.add_argument("--backend", choices=SUPPORTED_BACKENDS, default=DEFAULT_BACKEND)
-        sample_parser.add_argument("--gdb-path", metavar="PATH",
-                                   help="override the debugger executable on the compute nodes (requires --backend gdb)")
-        sample_parser.add_argument("--native", action="store_true", help="include C/C++ frames with PyStack")
-        sample_parser.add_argument("--with-children", action="store_true", help="sample descendant processes with PyStack")
-        sample_parser.add_argument("--with-threads", action="store_true", help="include additional host threads")
-        sample_parser.add_argument("-W", "--with-device-threads", action="store_true",
-                                   help="include device side stacks with --backend gdb and cuda-gdb")
-        sample_parser.add_argument("--cuda-quick", action="store_true",
-                                   help="collect only the top CUDA device frame (requires --with-device-threads)")
-        sample_parser.add_argument(
-            "--sample-type", default="function and line",
-            choices=["function only", "function and pc", "module offset", "function and line"],
-            help="information retained in each stack frame")
-
-        # match the GUI options: five stack-walk retries with a 10-microsecond delay.
-        # the Dyninst backend can briefly resume a stopped target between failed or incomplete walks.
-        sample_parser.add_argument("--num-retries", type=int, default=5,
-                                   help="retries for failed or incomplete stack walks, default: 5")
-
-        # despite the name, this is a delay in microseconds, not a frequency in hertz.
-        sample_parser.add_argument("--retry-freq", type=int, default=10,
-                                   help="delay between stack-walk retries in microseconds, default: 10")
-
-        # capacity for thread membership in graphs, not a limit on application thread creation.
-        sample_parser.add_argument("--max-threads-per-daemon", type=int, default=512,
-                                   help="number of threads to track per STAT daemon, default: 512")
-
-        sample_parser.add_argument("--samples", type=int, default=1,
-                                   help="number of snapshots to collect, default: 1")
-        sample_parser.add_argument("--trace-frequency", type=int, metavar="MS",
-                                   help="run time between snapshots in milliseconds (default: 0, paused)")
-        sample_parser.add_argument("--resume-between-samples", action="store_true",
-                                   help="run for 1000 ms between snapshots unless --trace-frequency is set")
-
-        sample_parser.add_argument("-v", "--verbose", action="count", default=0,
-                                   help="print session details and graph paths (-vv includes DOT text)")
-
-        sample_parser.add_argument(
-            "--remote-log-dir",
-            help="absolute shared path for STAT frontend, daemon and stack-walker error logs",
+        # Collect the full trace sequence in one server request.
+        result = client.request(
+            "sessions.sample_cli",
+            dict(
+                params,
+                session_id=session_id,
+                num_traces=args.samples,
+                trace_frequency_ms=args.trace_frequency,
+                comprehensive=args.comprehensive,
+                individual=args.sampleindividual,
+            ),
         )
+        outputs.update(result)
 
-        # the DOT text comes back in JSON; saving it here writes only to the client filesystem.
-        sample_parser.add_argument("--output-dir",
-                                   help="client directory for DOT graphs and response.json (default: ./stat_results/run-*)")
+        if "merged" in outputs:
+            outputs["merged"]["local_dot"] = write_dot(output_dir, outputs["merged"])
 
-    args = parser.parse_args(argv)
-    if args.command is None:
-        parser.error("a command is required")
+        for result in outputs["samples"]:
+            result["local_dot"] = write_dot(output_dir, result)
 
-    if args.command == "sample-job" and args.flux_allocation:
-        # error for incompatible scheduler selection when using --flux-allocation
-        if args.scheduler not in ("auto", "flux"):
-            parser.error("--flux-allocation requires Flux job sampling")
-        args.scheduler = "flux"
+    except Exception as sample_error:
+        # Report the sampling error even when releasing the application also fails.
+        try:
+            client.request("sessions.detach", {"session_id": session_id})
+        except Exception as cleanup_error:
+            if isinstance(sample_error, StatRemoteClientError):
+                sample_error.error["cleanup_error"] = str(cleanup_error)
+            else:
+                raise RuntimeError("%s. Detach failed: %s" % (sample_error, cleanup_error)) from sample_error
+        raise
 
-    sampling = args.command in ("sample-process", "sample-job")
-    if sampling and args.backend != "pystack" and (args.native or args.with_children):
-        parser.error("--native and --with-children require --backend pystack")
-
-    if sampling and args.gdb_path is not None and (args.backend != "gdb" or not args.gdb_path.strip()):
-        parser.error("--gdb-path requires a nonempty path and --backend gdb")
-
-    if sampling and args.with_device_threads and args.backend != "gdb":
-        parser.error("--with-device-threads requires --backend gdb")
-
-    if sampling and args.cuda_quick and not args.with_device_threads:
-        parser.error("--cuda-quick requires --with-device-threads")
-
-    if sampling and args.trace_frequency is not None and args.trace_frequency < 0:
-        parser.error("--trace-frequency must be nonnegative")
-
-    if sampling and args.remote_log_dir is not None and not os.path.isabs(args.remote_log_dir):
-        parser.error("--remote-log-dir must be an absolute path on the cluster")
-
-    return run_command(args, parser)
+    outputs["detach"] = client.request("sessions.detach", {"session_id": session_id})
+    return outputs
 
 
 def run_command(args, parser):
@@ -336,86 +281,57 @@ def run_command(args, parser):
             return 0
 
         client.ensure_remote_server()
+        if args.command == "version":
+            print("STAT-" + client.remote_health["stat_version"])
+            return 0
+
         if args.command == "status":
             print_json(client.remote_health)
-        elif args.command in ("sample-job", "sample-process"):
-            if args.cuda_quick and not client.remote_health.get("cuda_quick"):
-                parser.error("the remote server does not support --cuda-quick")
-            params = common_sample_params(args)
-            if args.samples < 1:
-                parser.error("--samples must be positive")
+            return 0
 
-            if args.command == "sample-job":
-                scheduler = args.scheduler
-                if scheduler == "auto":
-                    detected = client.remote_health.get("scheduler")
-                    if args.flux_allocation:
-                        scheduler = "flux"
-                    elif detected in ("flux", "slurm"):
-                        scheduler = detected
+        params = common_sample_params(args)
 
-                # Discover the owning allocation before attaching to a nested Flux job.
-                if scheduler == "flux" and not args.flux_allocation:
-                    rows = client.request("jobs.list", {"scheduler": "flux"})["jobs"]
-                    job = resolve_flux_job(rows, args.jobid)
-                    allocation, args.jobid = job.get('allocation'), job['jobid']
+        if args.jobid is not None:
+            scheduler = args.scheduler
+            if scheduler == "auto":
+                detected = client.remote_health.get("scheduler")
+                if detected in ("flux", "slurm"):
+                    scheduler = detected
 
-                    if allocation:
-                        client.close()
-                        args.flux_allocation = allocation
-                        client = build_client(args)
-                        client.ensure_remote_server()
+            if scheduler == "flux" and not args.flux_allocation:
+                rows = client.request("jobs.list", {"scheduler": "flux"})["jobs"]
+                job = resolve_flux_job(rows, args.jobid)
+                allocation, args.jobid = job.get('allocation'), job['jobid']
 
-                params.update({"mode": "jobid", "jobid": args.jobid, "scheduler": scheduler})
-            elif args.pid <= 0:
-                parser.error("pid must be positive")
-            elif args.serial:
-                params.update({"mode": "serial", "processes": [str(args.pid)]})
-            else:
-                params.update({"mode": "attach", "pid": args.pid})
+                # reconnect inside the allocation that owns this nested job.
+                if allocation:
+                    client.close()
+                    args.flux_allocation = allocation
+                    client = build_client(args)
+                    client.ensure_remote_server()
 
-            # prepare local storage before attaching so a directory error cannot pause the job.
-            output_dir = create_output_dir(args.output_dir)
+            params.update({"mode": "jobid", "jobid": args.jobid, "scheduler": scheduler})
+        elif args.create:
+            params.update(mode="launch", argv=args.create)
+        elif args.serial:
+            params.update({"mode": "serial", "processes": args.serial})
+        else:
+            host, pid = args.pid
+            params.update({"mode": "attach", "pid": pid})
+            if host:
+                params["remote_host"] = host
 
-            # keep the attachment alive across samples, then wait for detach acknowledgement.
-            attach_result = client.request("sessions.attach", params)
-            session_id = attach_result["session_id"]
-            outputs = {"attach": attach_result, "samples": [], "output_dir": output_dir}
+        # prepare local storage before attaching so a directory error cannot pause the job.
+        output_dir = create_output_dir(args.output_dir)
 
-            try:
-                # the server owns repeated sampling and the final merge, as in classic STAT.
-                sample_params = dict(params, session_id=session_id)
-                if args.samples > 1:
-                    sample_params["num_traces"] = args.samples
-                    trace_frequency = args.trace_frequency
-                    if trace_frequency is None:
-                        trace_frequency = 1000 if args.resume_between_samples else 0
-                    sample_params["trace_frequency_ms"] = trace_frequency
-                    merged = client.request("sessions.sample_multiple", sample_params)
-                    outputs["samples"] = merged.pop("samples")
-                    merged["local_dot"] = write_dot(output_dir, merged)
-                    outputs["merged"] = merged
-                else:
-                    outputs["samples"] = [client.request("sessions.sample", sample_params)]
-
-                for result in outputs["samples"]:
-                    result["local_dot"] = write_dot(output_dir, result)
-
-            except Exception as sample_error:
-                try:
-                    client.request("sessions.detach", {"session_id": session_id})
-                except Exception as cleanup_error:
-                    if isinstance(sample_error, StatRemoteClientError):
-                        sample_error.error["cleanup_error"] = str(cleanup_error)
-                    else:
-                        raise RuntimeError("%s. Detach failed: %s" % (sample_error, cleanup_error)) from sample_error
-                raise
-
-            outputs["detach"] = client.request("sessions.detach", {"session_id": session_id})
-            display = sampling_response_for_stdout(outputs, args.verbose, client.remote_health["hostname"])
-            print_json(outputs, output_dir, stdout_data=display)
+        outputs = collect_samples(client, args, params, output_dir)
+        display = sampling_response_for_stdout(outputs, args.response_detail, client.remote_health["hostname"])
+        print_json(outputs, output_dir, stdout_data=display)
     except StatRemoteClientError as exc:
         print_json({"ok": False, "error": exc.error}, output_dir)
+        return 1
+    except OSError as exc:
+        print_json({"ok": False, "error": {"message": str(exc)}})
         return 1
     except RuntimeError as exc:
         print_json({"ok": False, "error": {"message": str(exc)}}, output_dir)

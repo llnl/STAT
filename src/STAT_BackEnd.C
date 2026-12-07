@@ -2428,6 +2428,9 @@ std::string STAT_BackEnd::getFrameName(map<string, string> &nodeAttrs, const Fra
         nodeAttrs["function"] = name;
     }
 
+    // The legacy --python-trace option uses Dyninst to collect Python stack traces.
+    // TODO: Check support for newer CPython versions and suggest --pystack when
+    // Dyninst cannot decode the Python frames.
     /* Gather Python script level traces if requested */
     if (sampleType_ & STAT_SAMPLE_PYTHON && name.find("PyEval_EvalFrameEx") != string::npos)
     {

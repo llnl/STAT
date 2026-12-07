@@ -44,9 +44,9 @@ libcallpathwrap_la_CPPFLAGS = -I@ADEPTUTILSPREFIX@/include -I@CALLPATHPREFIX@/in
 libcallpathwrap_la_LDFLAGS = -L@CALLPATHPREFIX@/lib -Wl,-rpath=@CALLPATHPREFIX@/lib -lcallpath -Wl,-init=depositlightcorewrap_init -ldl
 endif
 
-STATbin_SOURCES = STAT.C STAT.h STAT_FrontEnd.h STAT_lmonFrontEnd.h STAT_GraphRoutines.h
+STATbin_SOURCES = STAT_CLI_Sampling.h STAT.C STAT.h STAT_FrontEnd.h STAT_lmonFrontEnd.h STAT_GraphRoutines.h
 STATD_SOURCES = STATD.C STAT.h STAT_BackEnd.h STAT_GraphRoutines.h
-STATbin_CPPFLAGS = $(AM_CPPFLAGS) -DSTAT_JOB_PYTHON=\"$(STATPYTHON)\" -DSTAT_JOB_SCRIPT=\"$(pythondir)/stat_cl_job.py\"
+STATbin_CPPFLAGS = $(AM_CPPFLAGS) -DSTAT_JOB_PYTHON=\"$(STATPYTHON)\" -DSTAT_CL_SCRIPT=\"$(pythondir)/STATmain.py\"
 STATbin_LDADD = libstatfe.la @FELIBS@
 STATD_LDADD = libstatbe.la @BELIBS@
 

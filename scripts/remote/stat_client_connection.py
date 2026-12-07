@@ -429,7 +429,7 @@ class StatRemoteClient(object):
                     if log_dir:
                         message += " If it persists, report stderr and logs from %s." % log_dir
                     else:
-                        message += (" If it persists, rerun with --remote-log-dir <absolute-shared-path>"
+                        message += (" If it persists, rerun with --log-dir <absolute-shared-path> --log FE --log BE --log SWERR"
                                     " and report stderr and logs.")
                     error["message"] = message
 

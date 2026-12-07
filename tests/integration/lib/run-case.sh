@@ -140,11 +140,14 @@ if [ "$rank_container" = enroot ]; then
 fi
 
 interval_ms=$(LC_ALL=C awk -v seconds="$SAMPLE_INTERVAL" 'BEGIN { printf "%.0f", seconds * 1000 }')
-stat=("$STAT_PREFIX/bin/stat-cl" -S -t "$SAMPLE_COUNT" -T "$interval_ms")
+stat=("$STAT_PREFIX/bin/stat-cl" --sample-individual -t "$SAMPLE_COUNT" -T "$interval_ms")
 
 [ "${WITH_LINES:-1}" != 1 ] || stat+=(-i)
 [ "$BACKEND" != pystack ] || stat+=(-K)
 [ "$BACKEND" != gdb ] || stat+=(-G)
+if [ "$id:$variant" = 01:gdb ]; then
+  stat+=(--gdb-path "${TEST_GDB_PATH:-${STAT_GDB:-gdb}}")
+fi
 [ "$WITH_CHILDREN" != 1 ] || stat+=(--with-children)
 [ "${WITH_NATIVE:-0}" != 1 ] || stat+=(--native)
 case "$variant" in
@@ -211,6 +214,7 @@ else
       [ "$WITH_CHILDREN" != 1 ] || remote+=(--with-children)
       [ "${WITH_NATIVE:-0}" != 1 ] || remote+=(--native)
       case "$variant" in threads|gdb-threads) remote+=(--threads) ;; esac
+      [ "$id:$variant" != 01:gdb ] || remote+=(--cli "${stat[@]}")
       "${remote[@]}" 2>&1 | tee stat-cl.log
     else
       [ "$STAT_INVOCATION" != serial ] || stat+=(-I)
