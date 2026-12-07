@@ -123,17 +123,37 @@ Restart the remote GUI connection after changing SSH settings or renewing the ce
 
 ## Standalone desktop GUI
 
-Once STAT GUI is installed, you can start STAT GUI and connect to cluster as:
+### Connect to a remote cluster from the GUI
+
+Run `stat-gui` on your desktop. In **Remote Connect**, enter your SSH login or alias and the STAT install prefix on
+the server host. If the server executable is `/shared/software/stat-install/bin/stat-gui-server`, enter
+`/shared/software/stat-install`.
+Choose **Connect** to verify the connection and open the job picker. **Test Connection** checks the same route
+and leaves the dialog open. Expand **See Log** to inspect the SSH and server checks if a connection fails.
+
+![Remote Connect dialog with username@cluster.com as the SSH login, /shared/software/stat-install prefix, and Slurm selected](src/figs/stat_remote_gui_connection_dialog.png)
+
+You can also supply both required fields on the command line to go directly to the job picker:
 
 ```bash
 stat-gui --remote-login user@login-host --remote-prefix /path/to/stat/install/prefix/dir
 ```
 
-Login-node discovery requires `python3` version 3.6 or newer on the SSH session’s `PATH`. The Attach dialog uses this
-interpreter to run the discovery part of the STAT server from the shared installation at `--remote-prefix`. It uses the same connection to list jobs and read step details as you browse.
-Selecting **Attach** starts the native STAT server process for sampling.
+If you supply just one field, the dialog opens with that value filled in.
+Expand **Advanced connection options** to edit the scheduler, **STAT Server Host**, SSH options, or Flux allocation.
+For example, enter `-p 2222 -J user@jump-host` in **SSH options** to reach the SSH login through a jump host
+on a custom destination port. SSH options apply to the current launch.
+For repeated connections, configuring a host alias in your local `~/.ssh/config` can be more convenient than
+entering those options each time. Save settings such as the port, jump host, and identity file under that alias,
+then enter the alias in **SSH login**.
+Select **Use Viewer** to open saved call graphs offline, or close the connection dialog to exit STAT.
 
-If you open the standalone GUI without an SSH login, **Attach** prompts you to restart it with the command above.
+Login-node discovery requires `python3` version 3.6 or newer on the SSH session’s `PATH`. The Attach dialog uses
+this interpreter to run the discovery part of the STAT server from the shared installation at `--remote-prefix`.
+It uses the same connection to list jobs and read step details as you browse. Selecting **Attach** starts the native
+STAT server process for sampling.
+
+### Attach to a remote job
 
 With `--remote-login`, the **Attach** dialog lists running jobs for Flux and Slurm. STAT checks the login environment and the
 scheduler paths recorded when STAT was built. If neither scheduler is available, **Resource Manager** stays on **Auto**. You can still

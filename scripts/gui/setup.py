@@ -24,6 +24,7 @@ CLIENT_MODULES = (
     'stat_client_connection.py',
     'stat_ssh.py',
     'stat_client_gui.py',
+    'stat_connection_dialog.py',
     'stat_client_slurm.py',
     'stat_server_slurm.py',
 )

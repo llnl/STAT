@@ -21,7 +21,7 @@ remote_PYTHON += remote/stat_cl_entry.py remote/stat_cl_options.py
 
 if ENABLE_GUI
 bin_SCRIPTS += stat-gui-server
-remote_PYTHON += remote/stat_client_gui.py
+remote_PYTHON += remote/stat_client_gui.py remote/stat_connection_dialog.py
 remote_PYTHON += remote/stat_server_session.py remote/stat_server_control.py remote/stat_server.py
 python_PYTHON += STATGUI.py STATview.py
 

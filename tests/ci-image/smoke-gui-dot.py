@@ -107,7 +107,19 @@ def check_command(command, graph_path):
 
         # Wait for the launcher to configure GTK and load the viewer itself.
         viewer = sys.modules.get("STATview")
-        window = getattr(viewer, "window", None)
+        if viewer is None:
+            return True
+
+        # Standalone stat-gui opens the connection dialog before creating a viewer.
+        if command == "stat-gui" and viewer.window is None:
+            gtk = viewer.gtk
+            for dialog in gtk.Window.list_toplevels():
+                if isinstance(dialog, gtk.Dialog) and dialog.get_mapped() and dialog.get_title() == "Remote Connect":
+                    dialog.get_widget_for_response(gtk.ResponseType.NO).clicked()  # Use Viewer
+                    break
+            return True
+
+        window = viewer.window
         if window is None or not window.get_mapped():
             return True
 

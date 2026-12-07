@@ -332,6 +332,8 @@ class STATGUI(RunningJobPicker, STATDotWindow):
                 pass
         remote_requested = getattr(args, 'remote_login', None) or not HAVE_NATIVE_STAT
         self.STAT = STAT_FrontEnd() if not remote_requested else None
+        if args is not None and args.scheduler is None:
+            args.scheduler = 'auto'
         self.remote_args = args
         self.local_slurm_jobid = None
         self.slurm_step_id = None
@@ -3269,14 +3271,33 @@ host[1-10,12,15-20];otherhost[30]
 
 def STATGUI_main(args):
     """The STATGUI main."""
-    if getattr(args, 'remote_login', None) or not HAVE_NATIVE_STAT:
-        from remote.stat_client_gui import RemoteGUI
+    args.remote_login = (args.remote_login or '').strip() or None
+    args.remote_prefix = (args.remote_prefix or '').strip() or None
+    if args.remote_login or args.remote_prefix or not HAVE_NATIVE_STAT:
+        from remote.stat_client_gui import RemoteGUI, validate_remote_arguments
+
+        validate_remote_arguments(args)
+        session = None
+        # Prompt only when remote mode needs a login or install prefix.
+        if not (args.remote_login and args.remote_prefix):
+            from remote.stat_connection_dialog import prompt_for_connection
+
+            response, session = prompt_for_connection(args)
+            if response == gtk.ResponseType.NO:
+                return STATview.STATview_main(argparse.Namespace(files=[]))
+            if session is None:
+                return
 
         # put RemoteGUI first so its SSH callbacks handle actions from the shared widgets.
         class STATRemoteGUI(RemoteGUI, STATGUI):
             pass
 
-        window = STATRemoteGUI(args)
+        try:
+            window = STATRemoteGUI(args, startup_session=session)
+        except BaseException:
+            if session is not None:
+                session.close()
+            raise
     else:
         if (args.gdb or args.cudaquick or args.with_device_threads) and not HAVE_GDB_SUPPORT:
             raise SystemExit('GDB support was not enabled in this STAT installation.')
