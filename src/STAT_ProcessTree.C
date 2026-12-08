@@ -73,7 +73,7 @@ static void addTaskChildren(int pid, int tid, set<int> &children)
     }
 }
 
-static set<int> getDirectChildren(int pid)
+set<int> getDirectChildren(int pid)
 {
     set<int> children;
     char taskPath[BUFSIZE];
@@ -139,7 +139,7 @@ static string readProcText(int pid, const char *name)
     return buffer.str();
 }
 
-static string getProcComm(int pid)
+string getProcComm(int pid)
 {
     string comm = readProcText(pid, "comm");
     while (!comm.empty() && (comm[comm.size() - 1] == '\n' || comm[comm.size() - 1] == '\r'))

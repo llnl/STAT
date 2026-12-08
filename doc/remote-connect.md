@@ -286,8 +286,8 @@ an `error` object; the command exits with a nonzero status.
 
 ### Sampling options and output
 
-For Python stacks, add `--backend pystack` when sampling. Add `--native` for C/C++ frames
-or `--with-children` for descendant processes.
+Add `--with-children` to sample each rank's descendants with Dyninst. For Python stacks, add `--backend pystack`.
+With PyStack, `--with-children` includes descendants and `--native` adds C/C++ frames.
 
 After a successful sample, stdout reports the local output directory, server hostname and remote output directory as JSON.
 Open the local path in `response_file` for the full response, including DOT text. The client saves this file and the DOT graphs

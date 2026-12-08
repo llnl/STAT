@@ -35,9 +35,9 @@ run; the configure-time executable check does not validate remote runtime availa
 
 ## PyStack versus child-process sampling
 
-Select `--pystack` to sample Python application processes. Add `--with-children`
-to include their descendants. Child-process collection in this version requires PyStack; the child option alone
-does not select a backend or enable Dyninst child sampling.
+Select `--pystack` to sample Python application processes. Add `--with-children` to include their descendants.
+With the default Dyninst backend, `--with-children` samples the native stacks of descendants and shows their
+process ancestry under each launcher rank. In the GUI, the **With Children** option follows the same rules.
 
 For a torchrun launcher in ML applications, STAT discovers and samples spawned rank processes without `--with-children`.
 When workers expose consistent `RANK` and `WORLD_SIZE` environment variables,

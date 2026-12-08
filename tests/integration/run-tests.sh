@@ -77,6 +77,7 @@ for selection in "${selected[@]}"; do
     14) test_dir="$root/14-ray-actor-roles" ;;
     15) test_dir="$root/15-ray-detached-actors" ;;
     16) test_dir="$root/16-ray-task-helpers" ;;
+    17) test_dir="$root/17-mpi-child-processes" ;;
     *) echo "Unknown test: $id" >&2; exit 2 ;;
   esac
 

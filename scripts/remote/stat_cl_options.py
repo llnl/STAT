@@ -186,7 +186,7 @@ def add_sampling_options(parser, features, direct, add_legacy_option):
     sample.add_argument(
         "--with-children",
         action="store_true",
-        help="include child processes with PyStack",
+        help="include descendants with Dyninst or PyStack",
     )
 
     add_legacy_option(
@@ -537,8 +537,10 @@ def parse_options(argv, features=None, direct=False):
     if args.create == [] or args.serial == []:
         parser.error("--create and --serial require a target")
 
-    if args.backend != "pystack" and (args.native or args.with_children):
-        parser.error("--native and --with-children require --backend pystack")
+    if args.native and args.backend != "pystack":
+        parser.error("--native requires --backend pystack")
+    if args.with_children and args.backend == "gdb":
+        parser.error("--with-children requires the Dyninst or PyStack backend")
 
     if args.gdb_path is not None and (args.backend != "gdb" or not args.gdb_path.strip()):
         parser.error("--gdb-path requires a nonempty path and --backend gdb")

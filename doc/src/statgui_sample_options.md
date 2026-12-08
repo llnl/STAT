@@ -20,6 +20,10 @@ These options are defined as follows:
 **With Host Threads**
 :   Sample helper threads in addition to the main thread.
 
+**With Children**
+:   Include descendants of each rank with Dyninst or PyStack. The graph groups their stacks by process ancestry under
+    the originating rank. This option is disabled when GDB is selected.
+
 **With Device Threads**
 :   Include CUDA device stacks when using CUDA-GDB.
 

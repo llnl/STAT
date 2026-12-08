@@ -18,6 +18,7 @@ The numbered order progresses from basic sampling to nested workloads:
 | [09 Distributed PyTorch](09-torchrun-pytorch/README.md) | Training and all-reduce worker paths. |
 | [10 PyTorch DataLoader](10-pytorch-multiprocessing/README.md) | Child processes and application threads. |
 | [11 Nested launchers](11-pytorch-nested-launch/README.md) | Rank discovery beneath wrappers and torchrun. |
+| [17 MPI child processes](17-mpi-child-processes/README.md) | Dyninst parent and child stacks, exact process counts, and child cleanup after detach. |
 
 Each README contains executable JSON expectations. The shared validator checks every
 snapshot for rank coverage, connected call paths and expected process/thread counts.
@@ -88,16 +89,16 @@ attaches to torchrun with `stat-cl -K -I`. Test 08 runs in both Docker and Enroo
 For Slurm/Pyxis, set `SRUN_OPTIONS` to the image and mount arguments in the site profile. Workload executables must exist
 inside that image. `STAT_DOT_TREE` can select a call-tree utility when testing an older STAT installation.
 
-With no test selection, both modes use 01–03. CI explicitly selects **01–11** in CPU mode
+With no test selection, both modes use 01–03. CI explicitly selects **01–11 and 17** in CPU mode
 for both Docker and Enroot.
 The corresponding commands inside the outer Docker container are:
 
 ```bash
 # Application ranks directly in Docker.
-bash /workspace/tests/integration/run-tests.sh 01 02 03 04 05 06 07 08 09 10 11
+bash /workspace/tests/integration/run-tests.sh 01 02 03 04 05 06 07 08 09 10 11 17
 
 # The same application scenarios inside nested Enroot containers.
-bash /workspace/tests/integration/run-tests.sh --enroot 01 02 03 04 05 06 07 08 09 10 11
+bash /workspace/tests/integration/run-tests.sh --enroot 01 02 03 04 05 06 07 08 09 10 11 17
 ```
 
 The runner prints the execution profile, sampling mode, rank-container mode and resolved scenario list before running.

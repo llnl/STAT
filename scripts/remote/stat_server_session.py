@@ -238,12 +238,14 @@ class StatSession(object):
             sample_type |= STAT_SAMPLE_THREADS
         if _bool(params, "with_openmp", False) and STAT_SAMPLE_OPENMP is not None:
             sample_type |= STAT_SAMPLE_OPENMP
+        if _bool(params, "with_children"):
+            if self.backend == "gdb":
+                raise StatRemoteError("invalid_params", "with_children requires Dyninst or PyStack", "sample")
+            sample_type |= STAT_SAMPLE_CHILDREN
         if self.backend == "pystack":
             sample_type |= STAT_SAMPLE_PYSTACK
-            if _bool(params, "with_children"):
-                sample_type |= STAT_SAMPLE_CHILDREN
-        elif _bool(params, "native") or _bool(params, "with_children"):
-            raise StatRemoteError("invalid_params", "native and with_children require the pystack backend", "sample")
+        elif _bool(params, "native"):
+            raise StatRemoteError("invalid_params", "native requires the pystack backend", "sample")
         elif _bool(params, "python_trace", False):
             sample_type |= STAT_SAMPLE_PYTHON
 

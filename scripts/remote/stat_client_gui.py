@@ -60,7 +60,8 @@ def add_gui_arguments(gui_parser, version="4.3.0", have_pystack=True):
     if have_pystack:
         gui_parser.add_argument("-K", "--pystack", help="gather Python application stack traces using PyStack", action="store_true")
 
-    gui_parser.add_argument("--with-children", help="sample additionally child processes using PyStack", action="store_true")
+    gui_parser.add_argument("--with-children", help="include descendants with Dyninst or PyStack",
+                            action="store_true")
     gui_parser.add_argument("-U", "--countrep", help="only gather count and a single representative", action="store_true")
 
     gui_parser.add_argument("-d", "--debugdaemons", help="launch the daemons under the debugger", action="store_true")
@@ -90,6 +91,18 @@ def gui_help():
         epilog='Use stat-gui [connection options] --list-jobs [--scheduler slurm|flux] to print running jobs as JSON.')
     add_gui_arguments(parser)
     parser.print_help()
+
+
+def resolve_gui_backend(args):
+    """Resolve backend aliases and validate options shared by native and Remote Connect startup."""
+    for selected, backend in ((args.gdb, 'gdb'), (args.pystack, 'pystack')):
+        if selected:
+            if args.backend and args.backend != backend:
+                raise SystemExit('Select only one sampling backend.')
+            args.backend = backend
+
+    if args.with_children and args.backend == 'gdb':
+        raise SystemExit('--with-children requires the Dyninst or PyStack backend.')
 
 
 class RemoteSession:
@@ -229,11 +242,8 @@ def validate_remote_arguments(args):
     """Apply backend aliases and reject incompatible remote startup options."""
     if args.create is not None:
         raise SystemExit('--create is unavailable in remote mode. Attach to an existing process or job.')
-    for selected, backend in ((args.gdb, 'gdb'), (args.pystack, 'pystack')):
-        if selected:
-            if args.backend and args.backend != backend:
-                raise SystemExit('Select only one sampling backend.')
-            args.backend = backend
+
+    resolve_gui_backend(args)
     if args.with_device_threads and args.backend != 'gdb':
         raise SystemExit('--with-device-threads requires the GDB backend.')
     if args.cudaquick and not args.with_device_threads:
@@ -689,13 +699,16 @@ class RemoteGUI:
     def get_remote_params(self):
         """Translate the current GUI settings into server request parameters."""
         options = self.options
+        backend = self.get_sampling_backend()
+
+        # The two backends that sample children share the flag, while mixed Python frames require PyStack.
         params = dict(
-            backend=self.get_sampling_backend(),
+            backend=backend,
             cuda_quick=options.get('With CUDA Quick', False),
             with_threads=options.get('With Threads', False),
             with_device_threads=options.get('With Device Threads', False),
-            with_children=options.get('With Children', getattr(self.remote_args, 'with_children', False)),
-            native=options['PyStack Frames'] == 'Python + C/C++',
+            with_children=backend != 'gdb' and options['With Children'],
+            native=backend == 'pystack' and options['PyStack Frames'] == 'Python + C/C++',
             sample_type=options['Sample Type'],
             edge_type=options['Edge Type'],
             num_retries=options['Num Retries'],
@@ -703,8 +716,7 @@ class RemoteGUI:
             max_threads_per_daemon=options['Max Threads Per Daemon'],
             clear_on_sample=options['Clear On Sample'],
         )
-        if params['backend'] != 'pystack':
-            params['native'] = params['with_children'] = False
+
         # keys must match remote API parameters; values must match the option names in STATGUI.py.
         fields = {
             'with_openmp': 'With OpenMP', 'python_trace': 'Gather Python Traces',

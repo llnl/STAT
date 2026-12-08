@@ -17,7 +17,9 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 */
 
 #include "STAT_BackEnd.h"
+#include "STAT_ProcessTree.h"
 
+#include <deque>
 #include <unistd.h>
 
 using namespace std;
@@ -1439,6 +1441,11 @@ StatError_t STAT_BackEnd::attach()
     }
 #endif
 
+#if defined(SW_VERSION_8_0_0) && !defined(DYSECTAPI)
+    // Attach to forked children only when explicitly walking them, so later forks remain available to sample.
+    FollowFork::setDefaultFollowFork(FollowFork::ImmediateDetach);
+#endif
+
 #if defined(GROUP_OPS)
   #ifndef OMP_STACKWALKER
     ThreadTracking::setDefaultTrackThreads(false);
@@ -2042,12 +2049,6 @@ StatError_t STAT_BackEnd::sampleStackTraces(unsigned int nTraces, unsigned int t
 
     printMsg(STAT_LOG_MESSAGE, __FILE__, __LINE__, "Gathering and merging %d traces from each task\n", nTraces);
 
-    if ((sampleType_ & STAT_SAMPLE_CHILDREN) && usingPyStack_ == false)
-    {
-        printMsg(STAT_WARNING, __FILE__, __LINE__, "--with-children is currently implemented for PyStack only; sampling parent processes only\n");
-        sampleType_ &= ~STAT_SAMPLE_CHILDREN;
-    }
-
 #ifdef STAT_ENABLE_PYSTACK_BACKEND
     if (usingPyStack_ == true)
         return samplePyStackTraces(nTraces, traceFrequency, wasRunning, pystackNativeMode);
@@ -2056,6 +2057,12 @@ StatError_t STAT_BackEnd::sampleStackTraces(unsigned int nTraces, unsigned int t
 #ifdef STAT_GDB_BE
     if (usingGdb_ == true)
     {
+        if (sampleType_ & STAT_SAMPLE_CHILDREN)
+        {
+            printMsg(STAT_WARNING, __FILE__, __LINE__, "--with-children is not supported by GDB; sampling parent processes only\n");
+            sampleType_ &= ~STAT_SAMPLE_CHILDREN;
+        }
+
         static int threadCountWarning = 0;
         int nodeId, prevId, k, l, count, cudaQuick = 0;
         char *currentFrame;
@@ -2332,6 +2339,16 @@ StatError_t STAT_BackEnd::sampleStackTraces(unsigned int nTraces, unsigned int t
     } // if (usingGdb_ == true)
 #endif // #ifdef STAT_GDB_BE
 
+    const bool sampleChildren = (sampleType_ & STAT_SAMPLE_CHILDREN) != 0;
+    const vector<string> rankPath = {"process:main"};
+    const vector<string> noProcessPath;
+    set<int> rankPids;
+    if (sampleChildren)
+    {
+        for (i = 0; i < proctabSize_; i++)
+            rankPids.insert(proctab_[i].pid);
+    }
+
     for (i = 0; i < nTraces; i++)
     {
         clear2dNodesAndEdges();
@@ -2347,19 +2364,26 @@ StatError_t STAT_BackEnd::sampleStackTraces(unsigned int nTraces, unsigned int t
 
         /* Collect call stacks from each process */
 #if defined(GROUP_OPS)
-        if (doGroupOps_)
+        // The group walker only contains registered ranks; use per-process walks when including children.
+        if (doGroupOps_ && !sampleChildren)
             getStackTraceFromAll(nRetries, retryFrequency);
         else
 #endif
         {
             for (processMapIter = processMap_.begin(), j = 0; processMapIter != processMap_.end(); processMapIter++, j++)
             {
-                statError = getStackTrace(processMapIter->second, j, nRetries, retryFrequency);
+                Walker *walker = processMapIter->second;
+                statError = getStackTrace(walker, j, nRetries, retryFrequency,
+                                          sampleChildren && walker != NULL ? rankPath : noProcessPath);
                 if (statError != STAT_OK)
                 {
                     printMsg(statError, __FILE__, __LINE__, "Error getting graph %d of %d\n", i + 1, nTraces);
                     return statError;
                 }
+
+                if (sampleChildren && walker != NULL)
+                    getNativeDescendantStackTraces(walker->getProcessState()->getProcessId(), j, nRetries,
+                                                   retryFrequency, rankPids, rankPath);
             }
         }
 
@@ -2549,7 +2573,67 @@ std::string STAT_BackEnd::getFrameName(map<string, string> &nodeAttrs, const Fra
 }
 
 
-StatError_t STAT_BackEnd::getStackTrace(Walker *proc, int rank, unsigned int nRetries, unsigned int retryFrequency)
+void STAT_BackEnd::getNativeDescendantStackTraces(int parentPid, int rank, unsigned int nRetries,
+                                                unsigned int retryFrequency, const set<int> &rankPids,
+                                                const vector<string> &rankPath)
+{
+    deque<pair<int, vector<string>>> pending;
+    set<int> visited;
+
+    auto enqueueChildren = [&](int pid, const vector<string> &path) {
+        for (int childPid : StatProcessTree::getDirectChildren(pid))
+            pending.emplace_back(childPid, path);
+    };
+    enqueueChildren(parentPid, rankPath);
+
+    while (!pending.empty())
+    {
+        int childPid = pending.front().first;
+        vector<string> path = std::move(pending.front().second);
+        pending.pop_front();
+
+        // Prune other rank trees and filesystem helpers, and visit each remaining PID once.
+        if (rankPids.count(childPid) != 0 || !visited.insert(childPid).second ||
+            StatProcessTree::isContainerFilesystemHelper(childPid))
+            continue;
+
+        bool wasStopped;
+        if (!StatProcessTree::isProcessStopped(childPid, wasStopped))
+            continue;
+
+        string name = StatProcessTree::getProcComm(childPid);
+        path.push_back(name.empty() ? "process:child" : "process:comm:" + name);
+
+        Walker *walker = Walker::newWalker(childPid);
+        if (walker == NULL)
+        {
+            printMsg(STAT_WARNING, __FILE__, __LINE__, "Failed to attach to descendant pid %d of rank pid %d: %s\n",
+                     childPid, parentPid, Stackwalker::getLastErrorMsg());
+            enqueueChildren(childPid, path);
+            continue;
+        }
+
+        // Read the next level while this process is attached, then release its walker before walking that level.
+        enqueueChildren(childPid, path);
+
+        // A stopped child must stay stopped, including during stack-walk retries.
+        StatError_t error = getStackTrace(walker, rank, wasStopped ? 0 : nRetries, retryFrequency, path);
+
+        // Release this walker before continuing to another PID, even if the stack walk failed.
+        ProcDebug *process = dynamic_cast<ProcDebug *>(walker->getProcessState());
+        if (process == NULL || !process->detach(wasStopped))
+            printMsg(STAT_WARNING, __FILE__, __LINE__, "Failed to detach from descendant pid %d of rank pid %d\n",
+                     childPid, parentPid);
+        delete walker;
+        if (error != STAT_OK)
+            printMsg(STAT_WARNING, __FILE__, __LINE__, "Failed to sample descendant pid %d of rank pid %d\n",
+                     childPid, parentPid);
+    }
+}
+
+
+StatError_t STAT_BackEnd::getStackTrace(Walker *proc, int rank, unsigned int nRetries, unsigned int retryFrequency,
+                                       const vector<string> &processPath)
 {
     int nodeId, prevId, k;
     unsigned int i, j, partialTraceScore;
@@ -2560,6 +2644,7 @@ StatError_t STAT_BackEnd::getStackTrace(Walker *proc, int rank, unsigned int nRe
     vector<string> trace;
     map<string, string>::iterator nodeAttrsIter;
     map<string, map<string, string> > nameToNodeAttrs;
+    pid_t processId = processPath.empty() ? -1 : proc->getProcessState()->getProcessId();
     StatBitVectorEdge_t *edge = NULL;
     vector<Dyninst::THR_ID> threads;
     ProcDebug *pDebug = NULL;
@@ -2760,6 +2845,13 @@ StatError_t STAT_BackEnd::getStackTrace(Walker *proc, int rank, unsigned int nRe
             }
         } /* else branch of if (proc == NULL) */
 
+        // Prefix the completed stack so legacy Python frame decoding cannot discard the process path.
+        trace.insert(trace.begin(), processPath.begin(), processPath.end());
+        for (const string &label : processPath)
+        {
+            nameToNodeAttrs[label] = {{"function", label}, {"source", "stat-process-tree"}, {"line", "0"}};
+        }
+
         for (i = 0; i < trace.size(); i++)
         {
             path += trace[i].c_str();
@@ -2768,7 +2860,7 @@ StatError_t STAT_BackEnd::getStackTrace(Walker *proc, int rank, unsigned int nRe
             map<string, string> nodeAttrs = nameToNodeAttrs[trace[i].c_str()];
             for (nodeAttrsIter = nodeAttrs.begin(); nodeAttrsIter != nodeAttrs.end(); nodeAttrsIter++)
                 nodeIdToAttrs_[nodeId][nodeAttrsIter->first] = nodeAttrsIter->second;
-            update2dEdge(prevId, nodeId, edge, threads[j]);
+            update2dEdge(prevId, nodeId, edge, threads[j], processId);
             prevId = nodeId;
         }
         trace.clear();

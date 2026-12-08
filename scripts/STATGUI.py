@@ -527,16 +527,17 @@ class STATGUI(RunningJobPicker, STATDotWindow):
                 self.options['Debug Backends'] = True
             if args.logdir is not None:
                 self.options['Log Dir'] = args.logdir
+
+            # An explicit backend overrides the saved backend for this launch.
+            if args.backend is not None:
+                self.options['Use PyStack'] = args.backend == 'pystack'
+                self.options['GDB BE'] = args.backend == 'gdb'
+
             if HAVE_GDB_SUPPORT:
-                if args.gdb is True:
-                    self.options['GDB BE'] = True
-                    self.options['Use PyStack'] = False
                 self.options['With Device Threads'] = args.with_device_threads
                 if args.cudaquick is True:
                     self.options['With CUDA Quick'] = True
-            if args.pystack is True:
-                self.options['Use PyStack'] = True
-                self.options['GDB BE'] = False
+
             if args.log is not None:
                 if 'CP' in args.log:
                     self.options['Log CP'] = True
@@ -3077,10 +3078,11 @@ host[1-10,12,15-20];otherhost[30]
         if backend != 'dyninst':
             self.options['Gather Python Traces'] = False
             self.options['With OpenMP'] = False
-        if backend != 'pystack':
+        if backend == 'gdb':
             self.options['With Children'] = False
-        if backend != 'gdb':
+        else:
             self.options['With Device Threads'] = False
+
         if not self.options['With Device Threads']:
             self.options['With CUDA Quick'] = False
         if self.options['Sample Type'] not in self.valid_sample_types_for_backend():
@@ -3104,11 +3106,14 @@ host[1-10,12,15-20];otherhost[30]
         if self.gdb_path_controls is not None:
             self.gdb_path_controls.set_sensitive(backend == 'gdb')
 
-        # enable each checkbox only when the current sampling mode supports it.
-        enabled = {'With Threads': True, 'With Children': backend == 'pystack',
-                   'Gather Python Traces': backend == 'dyninst', 'With OpenMP': backend == 'dyninst',
-                   'With Device Threads': backend == 'gdb',
-                   'With CUDA Quick': self.options['With Device Threads']}
+        enabled = {
+            'With Threads': True,
+            'With Children': backend != 'gdb',
+            'Gather Python Traces': backend == 'dyninst',
+            'With OpenMP': backend == 'dyninst',
+            'With Device Threads': backend == 'gdb',
+            'With CUDA Quick': self.options['With Device Threads'],
+        }
         for option, button in self.stack_sample_controls.items():
             button.set_sensitive(enabled[option])
             button.set_active(self.options[option])
@@ -3299,10 +3304,15 @@ def STATGUI_main(args):
                 session.close()
             raise
     else:
-        if (args.gdb or args.cudaquick or args.with_device_threads) and not HAVE_GDB_SUPPORT:
+        from remote.stat_client_gui import resolve_gui_backend
+
+        resolve_gui_backend(args)
+        if (args.backend == 'gdb' or args.cudaquick or args.with_device_threads) and not HAVE_GDB_SUPPORT:
             raise SystemExit('GDB support was not enabled in this STAT installation.')
-        if args.with_device_threads and not args.gdb:
-            raise SystemExit('--with-device-threads requires -G.')
+        if args.backend == 'pystack' and not STAT_PYSTACK_BACKEND_ENABLED:
+            raise SystemExit('PyStack support was not enabled in this STAT installation.')
+        if args.with_device_threads and args.backend != 'gdb':
+            raise SystemExit('--with-device-threads requires the GDB backend.')
         if args.cudaquick and not args.with_device_threads:
             raise SystemExit('--cudaquick requires --with-device-threads.')
         window = STATGUI(args)
