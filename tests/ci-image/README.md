@@ -17,7 +17,9 @@ GitHub Actions runs three phases on native Linux AMD64 and ARM64 runners:
 
 3. **STAT Tests & Validation** checks the installed entrypoint and Python bindings,
    runs Python unit tests with a temporary working directory and virtual display, and retains
-   serial and MPI smoke tests. The shared suite checks MPI/OpenMP and Python/PyTorch
+   serial and MPI smoke tests. The serial test sends Ctrl+C and SIGTERM to the native GUI
+   in separate sessions and checks that each paused application resumes after detach.
+   The shared suite checks MPI/OpenMP and Python/PyTorch
    scenarios in Docker and Enroot, including rank, process, thread and native-frame counts.
    Each test prints available DOT trees even on failure. Logs and graphs are saved as CI artifacts.
 
@@ -97,6 +99,8 @@ docker run --rm --init --user 1000:1000 --entrypoint /opt/stat-ci/with-loopback-
 ```
 
 The container starts its own temporary SSH service and generates its keys. The smoke test samples a two-rank MPI job
-and verifies that it resumes after detach, server shutdown, and connection close. It also runs `stat-cl --create` with
+and verifies that it resumes after detach, server shutdown, and connection close. The GUI test waits until the remote
+client displays a graph of a paused serial target, then closes the window or kills the client in separate runs.
+Both targets must detach and reply to a ping. The suite also runs `stat-cl --create` with
 Remote Connect and checks the resulting stack graph and detach response. The shared integration cases then run with
 ordinary and Enroot-contained ranks.
