@@ -14,6 +14,7 @@ keeps local copies of graphs and source files for the viewer.
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 import hashlib
 import os
 import re
@@ -26,6 +27,9 @@ from remote.stat_client_connection import StatRemoteClient, resolve_flux_job
 from remote import stat_client_slurm
 
 
+SCHEDULERS = {'auto': 'Auto', 'slurm': 'Slurm', 'flux': 'Flux', 'lsf': 'LSF', 'alps': 'ALPS'}
+
+
 def add_remote_arguments(parser):
     """Register SSH connection, scheduler, and remote sampling options."""
     parser.add_argument('--remote-login', help='SSH login, e.g. user@cluster')
@@ -33,7 +37,7 @@ def add_remote_arguments(parser):
     parser.add_argument('--remote-server-host', help='explicit second SSH hop')
     parser.add_argument('--ssh-option', action='append', default=[], help='extra OpenSSH argument (repeatable)')
 
-    parser.add_argument('--scheduler', choices=['auto', 'slurm', 'flux', 'lsf', 'alps'], default='auto')
+    parser.add_argument('--scheduler', choices=SCHEDULERS, default='auto')
     parser.add_argument('--flux-allocation', metavar='ALLOCATION_ID', help='outer Flux allocation containing the application')
     parser.add_argument('--remote-job', metavar='JOB_ID', help='scheduler job to attach to (e.g. Slurm job ID, inner Flux application job ID)')
 
@@ -167,8 +171,73 @@ class RemoteSession:
         try:
             self.detach()
         finally:
-            self.client.close(permanent=True)
-            self.files.cleanup()
+            try:
+                self.client.close(permanent=True)
+            finally:
+                self.files.cleanup()
+
+
+def _run_with_gtk(function, *args):
+    """Run a remote operation while GTK continues processing events."""
+    from STATview import run_gtk_main_loop
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(function, *args)
+        while not future.done():
+            run_gtk_main_loop()
+            time.sleep(.02)
+        return future.result()
+
+
+def _ssh_client_for_args(args, allocation, *, diagnostic=None, discovery=False):
+    """Create an SSH client for the selected STAT installation and Flux allocation."""
+    prefix = args.remote_prefix
+    command = StatRemoteClient.command_for_prefix(prefix) if prefix else 'stat-gui-server'
+    return StatRemoteClient.ssh(args.remote_login, command, ssh_options=args.ssh_option,
+                                remote_prefix=prefix, remote_server_host=args.remote_server_host,
+                                flux_allocation=allocation, discovery=discovery, diagnostic=diagnostic)
+
+
+def _start_remote_session(args, client):
+    """Check server health and requested capabilities before handing off ownership."""
+    session = RemoteSession(client)
+    try:
+        health = session.connect()
+        supported = health.get('supported_backends')
+        if not supported:
+            raise ValueError('The STAT server provides no sampling backends')
+        if args.backend and args.backend not in supported:
+            raise ValueError('The server does not provide the requested %s backend' % args.backend)
+        if args.cudaquick and not health.get('cuda_quick'):
+            raise ValueError('The server does not support CUDA Quick sampling')
+        return session
+    except Exception:
+        with suppress(Exception):
+            session.close()
+        raise
+
+
+def _open_remote_session(args, diagnostic=None, discovery=True):
+    """Open the browsing route, or the native route when sampling is requested."""
+    # An explicit Flux allocation starts the server in that allocation.
+    client = _ssh_client_for_args(args, args.flux_allocation, diagnostic=diagnostic,
+                                  discovery=discovery and not args.flux_allocation)
+    return _start_remote_session(args, client)
+
+
+def validate_remote_arguments(args):
+    """Apply backend aliases and reject incompatible remote startup options."""
+    if args.create is not None:
+        raise SystemExit('--create is unavailable in remote mode. Attach to an existing process or job.')
+    for selected, backend in ((args.gdb, 'gdb'), (args.pystack, 'pystack')):
+        if selected:
+            if args.backend and args.backend != backend:
+                raise SystemExit('Select only one sampling backend.')
+            args.backend = backend
+    if args.with_device_threads and args.backend != 'gdb':
+        raise SystemExit('--with-device-threads requires the GDB backend.')
+    if args.cudaquick and not args.with_device_threads:
+        raise SystemExit('--cudaquick requires --with-device-threads.')
 
 
 class RemoteGUI:
@@ -180,26 +249,13 @@ class RemoteGUI:
     remote_busy = False
     closing = False
 
-    def __init__(self, args):
-        """Check remote startup options before opening the shared STAT window."""
-        if args.create is not None:
-            raise SystemExit('--create is unavailable in remote mode. Attach to an existing process or job.')
-
+    def __init__(self, args, startup_session=None):
+        """Prepare to transfer a checked session into the shared STAT window."""
         self.status_rows = []
         self.remote = None
+        self._startup_session = startup_session
         self.remote_busy = False
         self.closing = False
-
-        for selected, backend in ((args.gdb, 'gdb'), (args.pystack, 'pystack')):
-            if selected:
-                if args.backend and args.backend != backend:
-                    raise SystemExit('Select only one sampling backend.')
-                args.backend = backend
-
-        if args.with_device_threads and args.backend != 'gdb':
-            raise SystemExit('--with-device-threads requires the GDB backend.')
-        if args.cudaquick and not args.with_device_threads:
-            raise SystemExit('--cudaquick requires --with-device-threads.')
 
         super().__init__(args)
         self.setup_remote_window()
@@ -270,8 +326,6 @@ class RemoteGUI:
 
     def _run(self, operation, function, *args):
         """Keep GTK responsive without reentering a transport request."""
-        from STATview import run_gtk_main_loop
-
         if self.remote_busy:
             raise RuntimeError('A remote operation is already in progress')
 
@@ -279,13 +333,7 @@ class RemoteGUI:
         self.set_action_sensitivity('busy')
         self.update_remote_status(operation)
         try:
-            with ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(function, *args)
-                # process GTK events on the main thread while the worker waits for SSH.
-                while not future.done():
-                    run_gtk_main_loop()
-                    time.sleep(.02)
-                return future.result()
+            return _run_with_gtk(function, *args)
         finally:
             self.remote_busy = False
             self.update_remote_status()
@@ -329,13 +377,8 @@ class RemoteGUI:
         return self.show_attach_dialog(remote=True)
 
     def _ssh_client(self, allocation=None, discovery=False):
-        """Configure an SSH client to start STAT in the specified Flux allocation, if supplied."""
-        args = self.remote_args
-        prefix = args.remote_prefix
-        command = StatRemoteClient.command_for_prefix(prefix) if prefix else 'stat-gui-server'
-        return StatRemoteClient.ssh(args.remote_login, command, ssh_options=args.ssh_option,
-                                    remote_prefix=prefix, remote_server_host=args.remote_server_host,
-                                    flux_allocation=allocation, discovery=discovery)
+        """Configure the selected route for discovery or sampling."""
+        return _ssh_client_for_args(self.remote_args, allocation, discovery=discovery)
 
     def _use_flux_instance(self, allocation, sampling=False):
         """Reuse a matching Flux connection when it can handle the requested operation."""
@@ -354,14 +397,16 @@ class RemoteGUI:
         self.setup_remote_window()
         if self.remote is None:
             args = self.remote_args
-            if not getattr(args, 'remote_login', None):
-                raise ValueError(
-                    'To attach to a remote job, restart the GUI from a terminal:\n\n'
-                    'stat-gui --remote-login user@login-host\n\n'
-                    'Run stat-gui --help for SSH and scheduler options.')
-            self.connect_client(self._ssh_client(args.flux_allocation, discovery=discovery))
-            self._configure_sampling_options(self.remote.health)
-        elif self.remote.client.discovery and not discovery:
+            session = self._startup_session
+            self._startup_session = None
+            if session is None:
+                session = self._run('Connecting…', _open_remote_session, args, None, discovery)
+
+            self._set_remote_session(session)
+            self._configure_sampling_options(session.health)
+
+        # A dialog may hand off a browsing session even when a PID was supplied at startup.
+        if self.remote.client.discovery and not discovery:
             self.connect_client(self._ssh_client(self.remote_args.flux_allocation))
 
     def _configure_sampling_options(self, info):
@@ -382,20 +427,17 @@ class RemoteGUI:
 
     def connect_client(self, client):
         """Check a new server connection before replacing the current one."""
-        session = RemoteSession(client)
+        session = self._run('Connecting…', _start_remote_session, self.remote_args, client)
         try:
-            self._run('Connecting…', session.connect)
-            requested = self.remote_args.backend
-            if requested and requested not in session.health['supported_backends']:
-                raise ValueError('The server does not provide the requested %s backend' % requested)
-            if self.remote_args.cudaquick and not session.health.get('cuda_quick'):
-                raise ValueError('The server does not support CUDA Quick sampling')
             if self.remote:
                 self._run('Closing connection…', self.remote.close)
         except Exception:
             session.close()
             raise
 
+        self._set_remote_session(session)
+
+    def _set_remote_session(self, session):
         self.remote = session
         self.supports_cuda_quick = session.health.get('cuda_quick', False)
         self.supports_device_threads = 'gdb' in session.health['supported_backends']

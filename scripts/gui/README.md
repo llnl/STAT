@@ -1,7 +1,7 @@
 # Standalone STAT GUI
 
 The standalone Python GUI can be installed without building STAT, Dyninst, LaunchMON, MRNet or GraphLib.
-Use it to view saved call graphs or [connect to a STAT server over SSH](../../doc/remote-connect.md).
+Use it to view saved call graphs or [connect to a STAT server over SSH](../../doc/remote-connect.md#connect-to-a-remote-cluster-from-the-gui).
 The package also installs `stat-cl` for sampling from a terminal with `--remote-login user@login-host`.
 Local sampling requires a native STAT installation.
 
@@ -81,7 +81,7 @@ python -m pip check
 python -c 'import gi, cairo; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk; print("GTK", Gtk.get_major_version(), Gtk.get_minor_version())'
 stat-gui --version
 
-# Open the viewer, optionally with a saved STAT call graph
+# Open the connection dialog or view a saved STAT call graph
 stat-gui
 stat-view /path/to/saved.2D.dot
 ```
@@ -106,8 +106,8 @@ You can substitute another repository and branch that contain the standalone GUI
 
 ## Opening saved call graphs
 
+Choose **Use Viewer** from the `stat-gui` connection dialog or open the viewer directly:
+
 ```sh
 stat-view /path/to/saved.2D.dot
-stat-gui
-stat-gui --version
 ```

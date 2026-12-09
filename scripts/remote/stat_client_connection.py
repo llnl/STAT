@@ -139,13 +139,15 @@ class StatRemoteClient(object):
         self.remote_health = None
         self.stderr_lines = None
         self.stderr_reader = None
+        self.diagnostic = None
 
     @classmethod
     def ssh(cls, remote_login, remote_command="stat-gui-server", ssh_options=None,
-            remote_prefix=None, remote_server_host=None, flux_allocation=None, discovery=False):
+            remote_prefix=None, remote_server_host=None, flux_allocation=None, discovery=False, diagnostic=None):
         """Configure SSH; the server starts lazily on the first request."""
         client = cls([], remote_login, ssh_options, remote_prefix,
                      remote_server_host)
+        client.diagnostic = diagnostic
         client.flux_allocation = flux_allocation
         client.discovery = discovery
         if discovery:
@@ -180,9 +182,19 @@ class StatRemoteClient(object):
         argv = remote_shell_argv(
             self.remote_login, self._server_command(command, server_host),
             options=self.ssh_options)
-        return subprocess.run(
+        target = self.remote_login if server_host is None else "%s → %s" % (self.remote_login, server_host)
+        self._diagnose("Running SSH probe through %s" % target)
+        result = subprocess.run(
             argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             universal_newlines=True, check=False, timeout=timeout)
+        self._diagnose("SSH probe exited with status %d" % result.returncode, result.stderr)
+        return result
+
+    def _diagnose(self, message, stderr=""):
+        if self.diagnostic is not None:
+            self.diagnostic(message)
+            if stderr.strip():
+                self.diagnostic(stderr.strip()[-4000:])
 
     @staticmethod
     def command_for_prefix(remote_prefix):
@@ -201,8 +213,19 @@ class StatRemoteClient(object):
             server_host = self.remote_server_host
         host = server_host or self.remote_login
         statd = "%s/bin/STATD" % remote_prefix.rstrip("/")
-        command = "uname -m; readelf -h /proc/self/exe %s" % shlex.quote(statd)
+        # Check both paths in the same SSH round trip as the ELF inspection.
+        command = ("test -d {prefix} || exit 20; "
+                   "test -f {statd} || exit 21; "
+                   "uname -m && readelf -h /proc/self/exe -- {statd}").format(
+                       prefix=shlex.quote(remote_prefix), statd=shlex.quote(statd))
+        self._diagnose("Checking STATD at %s on %s" % (statd, host))
         result = self._run_ssh(command, server_host)
+        if result.returncode == 20:
+            raise RuntimeError("Cannot find STAT install directory %r on %s. Check the install prefix."
+                               % (remote_prefix, host))
+        if result.returncode == 21:
+            raise RuntimeError("Cannot find %r on %s. Choose a STAT installation containing bin/STATD."
+                               % (statd, host))
         lines = result.stdout.splitlines()
         machines = re.findall(r"^\s*Machine:\s*(.+)$", result.stdout, re.MULTILINE)
 
@@ -243,8 +266,15 @@ class StatRemoteClient(object):
         if (not self.discovery and self.remote_prefix is not None and
                 self.architecture_verified_host != server_host):
             self.check_remote_prefix_architecture(self.remote_prefix)
-        self.remote_health = self.request("health")
+        mode = "discovery server" if self.discovery else "native server"
+        self._diagnose("Starting STAT %s on %s and requesting health" % (mode, server_host))
+        try:
+            self.remote_health = self.request("health")
+        finally:
+            if self.diagnostic is not None and self.stderr_lines:
+                self._diagnose("SSH and server output:", "".join(tuple(self.stderr_lines)))
         self.remote_ready = True
+        self._diagnose("STAT server replied to the health check")
 
     def start(self):
         """Start the owned process and drain stderr separately from JSON stdout."""

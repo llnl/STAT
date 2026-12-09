@@ -104,6 +104,8 @@ if __name__ == '__main__':
         # the standalone client can request PyStack from the server without local bindings.
         add_gui_arguments(gui_parser, version=__version__ + VERSION_SUFFIX,
                           have_pystack=STAT_PYSTACK_BACKEND_ENABLED or not HAVE_NATIVE_STAT)
+        # Explicit --scheduler auto takes precedence over a remembered scheduler.
+        gui_parser.set_defaults(scheduler=None)
         gui_parser.set_defaults(func=STATGUI_main)
 
     # argument parsing for the stat-cl command or STAT cl subcommand

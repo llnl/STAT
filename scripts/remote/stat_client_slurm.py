@@ -38,6 +38,7 @@ def resolve_on_login(client, jobid, selected_launcher=None, step_id=None):
             client.ssh_options,
             client.remote_prefix,
             client.remote_server_host if host == client.remote_health["hostname"] else host,
+            diagnostic=client.diagnostic,
         )
 
         # The SSH client starts the server on its first health request.
