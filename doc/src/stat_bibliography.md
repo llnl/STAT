@@ -1,5 +1,7 @@
 # Bibliography
 
+Lai Wei, Ignacio Laguna, Dong H. Ahn, Matthew P. LeGendre, and Gregory L. Lee. *Overcoming Distributed Debugging Challenges in the MPI+OpenMP Programming Model*. Technical poster, SC15, Austin, Texas, November 2015. [Poster and extended abstract](https://sc15.supercomputing.org/sites/all/themes/SC15images/tech_poster/tech_poster_pages/post188.html).
+
 Nicklas B. Jensen  Niklas Q. Nielsen  Gregory L. Lee  Dong H. Ahn  Sven Karlsson  Matthew P. Legendre  Martin Schulz,  A Scalable Prescriptive Parallel Debugging Model,  International Parallel & Distributed Processing Symposium,  Hyderabad, India, May 2015.  \[[pdf](<http://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=7161535>)\]
 
 Dong H. Ahn  Michael J. Brim  Bronis R. de Supinski  Todd Gamblin  Gregory L. Lee  Matthew P. Legendre  Barton P. Miller  Adam Moody  Martin Schulz,  Efficient and Scalable Retrieval Techniques for Global File Properties,  International Parallel & Distributed Processing Symposium,  Boston, Massachusetts, May 2013.  \[[pdf](<ftp://ftp.cs.wisc.edu/paradyn/papers/FGFS-IPDPS13-Ahn-validated.pdf>)\]

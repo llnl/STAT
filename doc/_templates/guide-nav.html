@@ -1,0 +1,32 @@
+<div class="guide-nav">
+  {% for category, topics in guide_navigation %}
+  {% if category %}<h3>{{ category }}</h3>{% endif %}
+  <ul class="{{ 'guide-topics' if category else 'guide-standalone' }}">
+    {% for title, page, anchor in topics %}
+    {% set on_page = pagename == page %}
+    <li class="toctree-l1"><a href="{% if on_page and anchor %}#{{ anchor }}{% else %}{{ pathto(page) }}{% if anchor %}#{{ anchor }}{% endif %}{% endif %}"
+           {% if on_page %}data-guide-section="{{ anchor }}"{% endif %}
+           {% if on_page and not anchor %}class="current" aria-current="page"{% endif %}>{{ title }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</div>
+<script>
+  (() => {
+    const links = Array.from(document.querySelectorAll(".guide-nav [data-guide-section]"));
+    function updateCurrentTopic() {
+      const hash = window.location.hash.slice(1);
+      const active = links.find(link => link.dataset.guideSection === hash) || links[0];
+      for (const link of links) {
+        link.classList.toggle("current", link === active);
+        if (link === active) {
+          link.setAttribute("aria-current", hash ? "location" : "page");
+        } else {
+          link.removeAttribute("aria-current");
+        }
+      }
+    }
+    updateCurrentTopic();
+    window.addEventListener("hashchange", updateCurrentTopic);
+  })();
+</script>

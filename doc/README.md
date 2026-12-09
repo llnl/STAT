@@ -7,7 +7,7 @@ The STAT User Guide uses the Markdown sources in `doc/src/`.
 Run the same build as GitHub Actions from the repository root.
 
 ```sh
-docker build -t stat-user-guide doc
+docker build -f doc/Dockerfile -t stat-user-guide .
 mkdir -p doc/_build/site
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/doc/_build/site:/output" stat-user-guide
 ```

@@ -7,13 +7,16 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
-COPY requirements.txt ./
+COPY doc/requirements.txt ./
 
 RUN python3 -m venv /opt/venv \
     && /opt/venv/bin/python -m pip install --no-cache-dir -r requirements.txt
 ENV PATH="/opt/venv/bin:${PATH}"
 
-COPY . .
+COPY doc ./doc
+COPY tests ./tests
+COPY scripts/gui ./scripts/gui
+WORKDIR /work/doc
 
 RUN sphinx-build -M html src _build/userguide -c userguide -W --keep-going -n \
     && sphinx-build -M latexpdf src _build/userguide -c userguide -W --keep-going -n \

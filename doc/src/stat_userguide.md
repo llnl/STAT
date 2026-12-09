@@ -26,6 +26,9 @@ stat_at_scale
 statbench_description
 stat_script_description
 stat_troubleshoot
+remote/remote-connect
+remote/gui-install
+development/index
 stat_changelog
 stat_bibliography
 ```
