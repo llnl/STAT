@@ -61,7 +61,7 @@ jobs:
 
           # Both integration steps use this CPU-only selection: directly in Docker, then inside Enroot.
           # TODO: Optimize the list in order to keep execution time low. E.g. split between enroot and docker.
-          integration_tests=(01 02 03 04 05 06 07 08 09 10 11)
+          integration_tests=(01 02 03 04 05 06 07 08 09 10 11 17)
 
           # Each subsequent Bash step loads these arrays automatically.
           declare -p docker_args docker_mounts integration_tests > "$RUNNER_TEMP/stat-ci/docker-env.sh"

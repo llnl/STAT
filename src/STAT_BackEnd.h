@@ -485,9 +485,16 @@ class STAT_BackEnd
             \param nRetries - the number of attempts to try to get a complete
                    stack trace
             \param retryFrequency - the time to wait between retries
+            \param processPath - optional process ancestry that also enables per-PID counts
             \return STAT_OK on success
         */
-        StatError_t getStackTrace(Dyninst::Stackwalker::Walker *proc, int rank, unsigned int nRetries, unsigned int retryFrequency);
+        StatError_t getStackTrace(Dyninst::Stackwalker::Walker *proc, int rank, unsigned int nRetries,
+                                  unsigned int retryFrequency, const std::vector<std::string> &processPath = {});
+
+        //! Sample descendants of one rank with temporary Dyninst walkers.
+        void getNativeDescendantStackTraces(int parentPid, int rank, unsigned int nRetries,
+                                            unsigned int retryFrequency, const std::set<int> &rankPids,
+                                            const std::vector<std::string> &rankPath);
 
         //! Translates an address into a source file and line number
         /*!
