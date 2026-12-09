@@ -58,6 +58,11 @@ STAT pauses application processes and their descendants while collecting stacks.
 stopped application processes. If a process cannot be resumed, STAT reports the failure and keeps track of it
 so a later Resume or Detach can retry.
 
+## Ray support
+
+PyStack can discover Ray drivers and active workers without `--with-children`. See {ref}`ray-support` for
+launcher attachment, examples, and discovery limits.
+
 ## Python and native frames
 
 `--native` requires the PyStack backend and can appear before or after `--pystack`.

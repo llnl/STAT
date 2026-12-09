@@ -249,7 +249,7 @@ jobs:
             "${docker_mounts[@]}" \
             stat-ci:deps \
             timeout --kill-after=10s 1200 bash /workspace/tests/integration/run-tests.sh \
-              "${integration_tests[@]}" "${gdb_tests[@]}" \
+              "${integration_tests[@]}" "${gdb_tests[@]}" 13 14:both 15 16:child-children 16:thread-threads \
             2>&1 | tee "$RUNNER_TEMP/stat-ci/integration-mpi.log"
 
       - name: 3.7 Integration tests in container (via Enroot)
@@ -261,7 +261,7 @@ jobs:
             "${docker_args[@]}" \
             "${docker_mounts[@]}" \
             stat-ci:deps \
-            timeout --kill-after=10s 1200 bash /workspace/tests/integration/run-tests.sh --enroot "${integration_tests[@]}" \
+            timeout --kill-after=10s 1200 bash /workspace/tests/integration/run-tests.sh --enroot "${integration_tests[@]}" 15 16:thread-both \
             2>&1 | tee "$RUNNER_TEMP/stat-ci/integration-enroot.log"
 
       - name: Summarize validation results

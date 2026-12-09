@@ -45,6 +45,28 @@ fi
 
 export MASTER_ADDR MASTER_PORT WORKERS_PER_NODE NODES TORCHRUN PYTHON CPU_ONLY
 
+if [[ ${ONE_DRIVER_PER_NODE:-0} == 1 ]]; then
+  launcher_ranks=$NODES
+  workers=$NODES
+
+  if [[ "$EXECUTION" != slurm ]]; then
+    STAT_INVOCATION=serial
+    launcher_ranks=1
+  fi
+
+  export RAY_DEDUP_LOGS=0 RAY_USAGE_STATS_ENABLED=0
+  unset STAT_TEST_MPI_REGISTER
+  export PYTHONPATH="$TEST_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}"
+
+  # Helper variants can include a phase prefix, such as child-both.
+  case "${variant##*-}" in
+    children|both) WITH_CHILDREN=1 ;;
+  esac
+  case "${variant##*-}" in
+    threads|both) WITH_THREADS=1 ;;
+  esac
+fi
+
 cd "$RUN_DIR"
 pid=
 flux_job=
@@ -134,14 +156,23 @@ else
 fi
 
 if [ "$rank_container" = enroot ]; then
-  launcher+=(enroot start --conf "$TEST_DIR/../../ci-image/mpi-enroot.conf"
+  launcher+=(enroot start)
+
+  if [[ ${ONE_DRIVER_PER_NODE:-0} == 1 ]]; then
+    launcher+=(--env HOME=/tmp --env "PYTHONPATH=$TEST_DIR/../lib"
+               --env RAY_DEDUP_LOGS=0 --env RAY_USAGE_STATS_ENABLED=0)
+  fi
+
+  launcher+=(--conf "$TEST_DIR/../../ci-image/mpi-enroot.conf"
              --mount /results:/results --mount /tmp:/tmp --mount /workspace:/workspace
              "$STAT_TEST_ENROOT_NAME")
 fi
 
 interval_ms=$(LC_ALL=C awk -v seconds="$SAMPLE_INTERVAL" 'BEGIN { printf "%.0f", seconds * 1000 }')
-stat=("$STAT_PREFIX/bin/stat-cl" --sample-individual -t "$SAMPLE_COUNT" -T "$interval_ms")
+stat=("$STAT_PREFIX/bin/stat-cl" -t "$SAMPLE_COUNT" -T "$interval_ms")
 
+# One trace already produces a 2D graph; keep individual snapshots for multi-trace runs.
+[ "$SAMPLE_COUNT" -eq 1 ] || stat+=(--sample-individual)
 [ "${WITH_LINES:-1}" != 1 ] || stat+=(-i)
 [ "$BACKEND" != pystack ] || stat+=(-K)
 [ "$BACKEND" != gdb ] || stat+=(-G)
@@ -150,9 +181,11 @@ if [ "$id:$variant" = 01:gdb ]; then
 fi
 [ "$WITH_CHILDREN" != 1 ] || stat+=(--with-children)
 [ "${WITH_NATIVE:-0}" != 1 ] || stat+=(--native)
+
 case "$variant" in
-  threads|gdb-threads) stat+=(-w) ;;
+  threads|gdb-threads) WITH_THREADS=1 ;;
 esac
+[ "${WITH_THREADS:-0}" != 1 ] || stat+=(-w)
 
 if [ "$STAT_INVOCATION" = launch ] && [ "$mode" = stat ]; then
   # STAT owns job creation; inherited output keeps tee open until the workload finishes.
@@ -171,32 +204,42 @@ else
     pid=$!
   fi
 
-  # sample the launched application unless this is a workload-only run.
-  if [ "$mode" != plain ]; then
-    if [ "$EXECUTION" = flux ]; then
-      if [ "$mode" = stat ]; then
-        start_flux_debug_launcher
-      elif ! flux job wait-event -t 30 -p guest.exec.eventlog "$flux_job" shell.start; then
-        flux job eventlog "$flux_job" >&2 || true
+  if [[ "$EXECUTION" = flux && "$mode" != plain ]]; then
+    if [ "$mode" = stat ]; then
+      start_flux_debug_launcher
+    elif ! flux job wait-event -t 30 -p guest.exec.eventlog "$flux_job" shell.start; then
+      flux job eventlog "$flux_job" >&2 || true
+      exit 1
+    fi
+  fi
+
+  # Gated workloads must also be released in workload-only runs.
+  if [[ -n ${START_FILE:-} || ( "$mode" != plain && -n ${READY_PATTERN:-} ) ]]; then
+    deadline=$((SECONDS + 90))
+    while :; do
+      if [[ -n ${READY_GLOB:-} ]]; then
+        ready=$(find "$RUN_DIR" -maxdepth 1 -type f -name "$READY_GLOB" ! -name '*.tmp' | wc -l)
+      else
+        ready=$(grep -oE "$READY_PATTERN" application.log | wc -l) || true
+      fi
+
+      (( ready >= ${READY_COUNT:-$workers} )) && break
+      [ -z "$pid" ] || kill -0 "$pid" || { cat application.log; exit 1; }
+
+      if (( SECONDS >= deadline )); then
+        echo "Timed out waiting for workload readiness" >&2
         exit 1
       fi
+
+      sleep 1
+    done
+
+    if [[ -n ${START_FILE:-} ]]; then
+      touch "$START_FILE"
     fi
+  fi
 
-    # Python launchers can be discoverable before their application workers exist.
-    if [ -n "${READY_PATTERN:-}" ]; then
-      deadline=$((SECONDS + 90))
-      until [ "$(grep -oE "$READY_PATTERN" application.log | wc -l)" -ge "$workers" ]; do
-        [ -z "$pid" ] || kill -0 "$pid" || { cat application.log; exit 1; }
-
-        if [ "$SECONDS" -ge "$deadline" ]; then
-          echo "Timed out waiting for $workers workload readiness records: $READY_PATTERN" >&2
-          exit 1
-        fi
-
-        sleep 1
-      done
-    fi
-
+  if [ "$mode" != plain ]; then
     sleep "$ATTACH_SETTLE_SECONDS"
     [ -z "$pid" ] || kill -0 "$pid"
 
@@ -213,7 +256,7 @@ else
       [ "${WITH_LINES:-1}" != 0 ] || remote+=(--function-only)
       [ "$WITH_CHILDREN" != 1 ] || remote+=(--with-children)
       [ "${WITH_NATIVE:-0}" != 1 ] || remote+=(--native)
-      case "$variant" in threads|gdb-threads) remote+=(--threads) ;; esac
+      [ "${WITH_THREADS:-0}" != 1 ] || remote+=(--threads)
       [ "$id:$variant" != 01:gdb ] || remote+=(--cli "${stat[@]}")
       "${remote[@]}" 2>&1 | tee stat-cl.log
     else
@@ -243,10 +286,24 @@ case "$id:$variant" in
   *:gdb) check_set=default ;;
 esac
 
+expected_workers=$LOADER_WORKERS
+if [[ ${ONE_DRIVER_PER_NODE:-0} == 1 ]]; then
+  expected_workers=$WORKERS_PER_NODE
+fi
+
+# Check which helper stacks appear before running the common graph checks.
+if [[ -n ${EXTRA_CHECK_SET:-} && "$mode" != plain ]]; then
+  python3 "$TEST_DIR/../lib/validate_stat.py" \
+    --checks "$RUN_DIR/README.md" --check-set "$EXTRA_CHECK_SET" \
+    --world-size "$workers" --num-workers "$expected_workers" \
+    --backend "$BACKEND" --results "$RUN_DIR" --sample-count "$SAMPLE_COUNT"
+fi
+
 # protocol acknowledgements are checked by the remote helper, not CLI log strings.
 if [ "$mode" = remote ]; then
   common=(--checks "$RUN_DIR/README.md" --check-set "$check_set"
-          --world-size "$workers" --num-threads "$OMP_NUM_THREADS")
+          --world-size "$workers" --num-threads "$OMP_NUM_THREADS"
+          --num-workers "$expected_workers")
   python3 "$TEST_DIR/../lib/validate_stat.py" "${common[@]}" --output "$RUN_DIR/application.log"
   python3 "$TEST_DIR/../lib/validate_stat.py" "${common[@]}" --results "$RUN_DIR" \
     --backend "$BACKEND" --sample-count "$SAMPLE_COUNT"
@@ -272,7 +329,7 @@ fi
 
 checks=(--checks "$RUN_DIR/README.md" --check-set "$check_set"
         --output "$RUN_DIR/validation.log" --world-size "$workers"
-        --num-threads "$expected_threads" --num-workers "$LOADER_WORKERS")
+        --num-threads "$expected_threads" --num-workers "$expected_workers")
 if [ "$mode" = stat ]; then
   checks+=(--results "$RUN_DIR" --backend "$BACKEND" --sample-count "$SAMPLE_COUNT")
 fi
