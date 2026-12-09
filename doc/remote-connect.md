@@ -129,8 +129,8 @@ Once STAT GUI is installed, you can start STAT GUI and connect to cluster as:
 stat-gui --remote-login user@login-host --remote-prefix /path/to/stat/install/prefix/dir
 ```
 
-The Attach dialog uses the login node’s Python to run the discovery part of the STAT server process from the shared
-installation at `--remote-prefix`. It uses the same connection to list jobs and read step details as you browse.
+Login-node discovery requires `python3` version 3.6 or newer on the SSH session’s `PATH`. The Attach dialog uses this
+interpreter to run the discovery part of the STAT server from the shared installation at `--remote-prefix`. It uses the same connection to list jobs and read step details as you browse.
 Selecting **Attach** starts the native STAT server process for sampling.
 
 If you open the standalone GUI without an SSH login, **Attach** prompts you to restart it with the command above.

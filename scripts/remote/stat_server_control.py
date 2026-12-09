@@ -30,7 +30,8 @@ def installation_architecture():
     try:
         proc = subprocess.run(
             ["readelf", "-h", "/proc/self/exe", statd],
-            capture_output=True, text=True, check=True, timeout=5,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, check=True, timeout=5,
             env=dict(os.environ, LC_ALL="C"),
         )
     except (OSError, subprocess.SubprocessError):

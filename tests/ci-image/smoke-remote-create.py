@@ -27,12 +27,14 @@ def main(prefix, results):
         str(prefix / "bin/stat-cl"),
         "--remote-login", os.environ["STAT_TEST_REMOTE_LOGIN"],
         "--remote-prefix", str(prefix),
-        "--output-dir", str(graph_dir),
         *("--ssh-option=" + option for option in ssh_options),
     ]
 
+    status = json.loads(subprocess.check_output(cli + ["--status"], timeout=30))
+    assert status["architecture_compatible"] is True, status
+
     # Give the ranks time to enter the ring before collecting one snapshot.
-    sampling = ["--sleep", "2", "--traces", "1", "--with-line"]
+    sampling = ["--output-dir", str(graph_dir), "--sleep", "2", "--traces", "1", "--with-line"]
     with (run_dir / "stdout.json").open("w") as stdout:
         subprocess.run(cli + sampling + ["--create"] + workload, stdout=stdout, check=True, timeout=90)
 

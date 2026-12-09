@@ -65,5 +65,9 @@ export STAT_TEST_REMOTE_LOGIN="$test_user@127.0.0.1"
 # use port 2222 and temporary keys instead of SSH defaults, and disable interactive prompts.
 export STAT_TEST_REMOTE_SSH_OPTIONS="-p 2222 -i $work/client -o BatchMode=yes -o UserKnownHostsFile=$work/known_hosts"
 
+# Verify the interpreter selected by the login shell before testing discovery.
+ssh $STAT_TEST_REMOTE_SSH_OPTIONS "$STAT_TEST_REMOTE_LOGIN" \
+    'python3 -c "import sys; assert sys.version_info[:2] == (3, 6), sys.version"'
+
 # keep the wrapper alive so its EXIT trap runs after the command completes.
 "$@"

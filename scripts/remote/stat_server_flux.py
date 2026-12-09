@@ -27,7 +27,8 @@ def list_flux_jobs(user, recursive=True):
         command.extend(["--recursive", "--level=1"])
 
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                universal_newlines=True, timeout=30, check=True)
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(exc.stderr.strip() or "Flux job listing failed") from exc
     except (OSError, subprocess.TimeoutExpired) as exc:

@@ -163,7 +163,8 @@ def resolve_slurm_job(jobid, remoteshell="ssh", step_id=None, placement=False):
     if placement and nodes and nodes != resolved['remote_host']:
         try:
             result = subprocess.run(['scontrol', 'show', 'hostnames', nodes],
-                                    capture_output=True, text=True, timeout=10, check=True)
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    universal_newlines=True, timeout=10, check=True)
             hosts = result.stdout.split()
             if hosts and resolved['remote_host'] not in hosts:
                 resolved['fallback_host'] = hosts[0]
