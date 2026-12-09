@@ -136,6 +136,12 @@ AC_SUBST(STACKWALKERPREFIX)
 AC_SUBST(DEPCOREPREFIX)
 AC_SUBST(STATPYTHON)
 
+# Expose the compiled GUI server capabilities to architecture-independent status queries.
+AM_COND_IF([ENABLE_PYSTACK], [STAT_BUILD_PYSTACK=True], [STAT_BUILD_PYSTACK=False])
+AM_COND_IF([ENABLE_GDB], [STAT_BUILD_GDB=True], [STAT_BUILD_GDB=False])
+AC_SUBST([STAT_BUILD_PYSTACK])
+AC_SUBST([STAT_BUILD_GDB])
+
 AC_CONFIG_FILES([Makefile
                  src/Makefile
                  examples/Makefile

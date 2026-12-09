@@ -122,6 +122,10 @@ COPY tests/ci-image/build-stat.sh \
     tests/ci-image/mpi-enroot.conf \
     /opt/stat-ci/
 
+# Exercise login-node discovery with its minimum Python version.
+RUN --mount=type=cache,target=/opt/cache/pixi \
+    PIXI_HOME=/opt/stat-ci/login /opt/pixi/bin/pixi global install --channel conda-forge 'python=3.6'
+
 # Build scripts activate Pixi explicitly; MPI workloads use the Ubuntu runtime.
 ENV PATH=/results/stat-install/bin:/opt/stat-workloads/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     LD_LIBRARY_PATH=/results/stat-install/lib

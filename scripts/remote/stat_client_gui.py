@@ -23,6 +23,7 @@ import tempfile
 import time
 
 from remote.stat_client_connection import StatRemoteClient, resolve_flux_job
+from remote import stat_client_slurm
 
 
 def add_remote_arguments(parser):
@@ -244,7 +245,8 @@ class RemoteGUI:
             return True
 
         proc = self.remote.client.proc if self.remote else None
-        state = operation or ('Ready' if proc is not None and proc.poll() is None else 'Disconnected')
+        connected = proc is not None and proc.poll() is None
+        state = operation or ('Ready' if connected else 'Disconnected')
         text = ' · '.join(filter(None, ('Remote', self.remote_args.remote_login, state)))
 
         for spinner, label in self.status_rows:
@@ -311,36 +313,43 @@ class RemoteGUI:
             if self.remote and self.remote.state == 'detached':
                 self._run('Closing connection…', self.remote.close)
                 self.remote = None
-            self._connect_from_args()
+            scheduler = args.scheduler
+            self._connect_from_args(discovery=not args.flux_allocation)
+            info = self.remote.health
+            if scheduler == 'auto':
+                detected = 'flux' if args.flux_allocation else info['scheduler']
+                if detected in ('slurm', 'flux'):
+                    scheduler = detected
         except Exception as exc:
             return self._error(exc)
 
-        # older servers only advertised Slurm job listing.
-        schedulers = self.remote.health.get('job_schedulers', ['slurm'])
-        scheduler = args.scheduler
-        if scheduler == 'auto':
-            scheduler = 'flux' if args.flux_allocation else self.remote.health.get('scheduler', next(iter(schedulers), 'slurm'))
-
+        schedulers = info.get('job_schedulers', ['slurm'])
         self.types['Resource Manager'] = [name.title() for name in dict.fromkeys([scheduler, *schedulers])]
         self.options['Resource Manager'] = scheduler.title()
         return self.show_attach_dialog(remote=True)
 
-    def _ssh_client(self, allocation=None):
+    def _ssh_client(self, allocation=None, discovery=False):
         """Configure an SSH client to start STAT in the specified Flux allocation, if supplied."""
         args = self.remote_args
         prefix = args.remote_prefix
         command = StatRemoteClient.command_for_prefix(prefix) if prefix else 'stat-gui-server'
         return StatRemoteClient.ssh(args.remote_login, command, ssh_options=args.ssh_option,
                                     remote_prefix=prefix, remote_server_host=args.remote_server_host,
-                                    flux_allocation=allocation)
+                                    flux_allocation=allocation, discovery=discovery)
 
-    def _use_flux_instance(self, allocation):
-        """Reuse the connection unless the requested Flux allocation or server host has changed."""
-        client = self.remote.client
-        if client.flux_allocation != allocation or client.remote_server_host != self.remote_args.remote_server_host:
-            self.connect_client(self._ssh_client(allocation))
+    def _use_flux_instance(self, allocation, sampling=False):
+        """Reuse a matching Flux connection when it can handle the requested operation."""
+        if self.remote:
+            client = self.remote.client
+            same_host = client.remote_server_host == self.remote_args.remote_server_host
+            needs_native = sampling and client.discovery
+            if same_host and client.flux_allocation == allocation and not needs_native:
+                return
 
-    def _connect_from_args(self):
+        discovery = not allocation and not sampling
+        self.connect_client(self._ssh_client(allocation, discovery=discovery))
+
+    def _connect_from_args(self, discovery=False):
         """Open the requested SSH route and initialize the server's sampling options."""
         self.setup_remote_window()
         if self.remote is None:
@@ -350,37 +359,26 @@ class RemoteGUI:
                     'To attach to a remote job, restart the GUI from a terminal:\n\n'
                     'stat-gui --remote-login user@login-host\n\n'
                     'Run stat-gui --help for SSH and scheduler options.')
-            client = self._ssh_client(args.flux_allocation)
+            self.connect_client(self._ssh_client(args.flux_allocation, discovery=discovery))
+            self._configure_sampling_options(self.remote.health)
+        elif self.remote.client.discovery and not discovery:
+            self.connect_client(self._ssh_client(self.remote_args.flux_allocation))
 
-            discover_host = args.remote_job and not args.remote_server_host and not args.flux_allocation
-            if discover_host and args.scheduler == 'slurm':
-                from remote.stat_client_slurm import resolve_on_login
-                client = self._run('Selecting server host…', resolve_on_login, client, args.remote_job)
+    def _configure_sampling_options(self, info):
+        """Set sampling controls from portable metadata or the running server."""
+        args = self.remote_args
+        self.types['Sampling Backend'] = info['supported_backends']
+        backend = args.backend or info['supported_backends'][0]
+        self.options['GDB Path'] = ''
+        self.options['Use PyStack'] = backend == 'pystack'
+        self.options['GDB BE'] = backend == 'gdb'
+        self.options['With Device Threads'] = args.with_device_threads
+        self.options['With CUDA Quick'] = args.cudaquick
+        self.supports_cuda_quick = bool(info.get('cuda_quick'))
+        self.supports_device_threads = 'gdb' in self.types['Sampling Backend']
 
-            try:
-                self.connect_client(client)
-            except Exception:
-                # auto can still reach a known Slurm job if STAT cannot start on the login architecture.
-                if not (discover_host and args.scheduler == 'auto' and re.fullmatch(r'[0-9_+]+', args.remote_job)):
-                    raise
-
-                from remote.stat_client_slurm import resolve_on_login
-                client = self._run('Selecting server host…', resolve_on_login, client, args.remote_job)
-                self.connect_client(client)
-
-            # a blank entry uses the server's debugger, independent of desktop settings.
-            self.options['GDB Path'] = ''
-            supported = self.remote.health['supported_backends']
-            self.types['Sampling Backend'] = supported
-            backend = args.backend or supported[0]
-
-            self.options['Use PyStack'] = backend == 'pystack'
-            self.options['GDB BE'] = backend == 'gdb'
-            self.options['With Device Threads'] = args.with_device_threads
-            self.options['With CUDA Quick'] = args.cudaquick
-
-            if args.native:
-                self.options['PyStack Frames'] = 'Python + C/C++'
+        if args.native:
+            self.options['PyStack Frames'] = 'Python + C/C++'
 
     def connect_client(self, client):
         """Check a new server connection before replacing the current one."""
@@ -412,24 +410,27 @@ class RemoteGUI:
         self.jobid_entry.set_text(self.remote_args.remote_job or '')
 
         super().setup_job_picker(box, frame, dialog)
+        if not self.picker_scheduler:
+            self.on_update_process_listing(None, frame, dialog)
 
     def job_picker_scheduler(self):
         """Return the scheduler selected for remote job discovery."""
-        return self.options['Resource Manager']
+        scheduler = self.options['Resource Manager']
+        return None if scheduler == 'Auto' else scheduler
 
     def _list_running_jobs(self, scheduler):
         # list jobs across allocations unless the user supplied --flux-allocation.
         allocation = self.remote_args.flux_allocation if scheduler == 'flux' else None
-        if scheduler == 'unknown':
-            return []
-        if scheduler == 'flux' or self.remote.client.flux_allocation:
+        if scheduler == 'flux' or self.remote is None or self.remote.client.flux_allocation:
             self._use_flux_instance(allocation)
 
         params = {'scheduler': scheduler, 'recursive': not allocation}
         return self._run('Refreshing jobs…', self.remote.request, 'jobs.list', params)['jobs']
 
     def _list_slurm_steps(self, jobid=None):
-        """Query running Slurm steps through Remote Connect."""
+        """Query steps where Slurm was detected, using the server environment when needed."""
+        if self.remote.client.flux_allocation:
+            self._use_flux_instance(None)
         params = {'jobid': jobid} if jobid is not None else {}
         return self._run('Listing job steps…', self.remote.request, 'jobs.steps', params)['steps']
 
@@ -444,6 +445,8 @@ class RemoteGUI:
         self.clear_launcher(frame)
         jobid = self.jobid_entry.get_text().strip()
         if not jobid:
+            if not self.picker_scheduler:
+                self.show_job_status(frame, 'No Slurm or Flux scheduler detected. To attach by launcher PID, use -a PID.')
             return
 
         scheduler = self.options['Resource Manager'].lower()
@@ -548,8 +551,8 @@ class RemoteGUI:
         self.attach_button.set_sensitive(self.options['PID'] is not None)
 
     def get_slurm_step_command(self, step):
-        """Ask the server for the selected Slurm launcher's command."""
-        params = {'jobid': self.jobid_entry.get_text().strip().partition('.')[0], 'step_id': step['id']}
+        """Read the launcher command through the same route as its step listing."""
+        params = {'jobid': step['id'].partition('.')[0], 'step_id': step['id']}
         return self._run('Reading launcher command…', self.remote.request, 'jobs.step_command', params)['command']
 
     def select_slurm_step(self, step):
@@ -588,16 +591,19 @@ class RemoteGUI:
     def attach_target(self, dialog, target, jobid=None):
         """Apply dialog settings, verify the target, and start the remote attachment."""
         try:
-            self._connect_from_args()
+            slurm_job = jobid and self.options['Resource Manager'] == 'Slurm'
+
             if dialog is not None:
                 dialog.set_sensitive(False)
                 self.update_attach_options()
                 self.update_sample_options()
 
             if jobid and self.options['Resource Manager'] == 'Flux':
-                self._use_flux_instance(self.flux_target[0])
-            elif jobid and self.options['Resource Manager'] == 'Slurm':
+                self._use_flux_instance(self.flux_target[0], sampling=True)
+            elif slurm_job:
                 self.prepare_slurm_launcher(jobid.partition('.')[0], target['remote_host'], target['pid'])
+            else:
+                self._connect_from_args()
 
             params = self.get_remote_params()
             if params['backend'] == 'gdb' and self.options['GDB Path'].strip():
@@ -618,14 +624,13 @@ class RemoteGUI:
 
     def prepare_slurm_launcher(self, jobid, host, pid):
         """Recheck the selected launcher through the route used for this attach."""
-        from remote.stat_client_slurm import resolve_on_login
-        # Reconnect on the launcher host when the user has left server placement automatic.
-        if not self.remote_args.remote_server_host and self.remote.health['hostname'] != host:
-            client = self._run('Selecting server host…', resolve_on_login, self.remote.client, jobid,
-                               (host, pid), self.slurm_step_id)
+        if not self.remote_args.remote_server_host and (self.remote.client.discovery or self.remote.health['hostname'] != host):
+            client = self._run('Selecting server host…', stat_client_slurm.resolve_on_login, self.remote.client,
+                               jobid, (host, pid), self.slurm_step_id)
             self.connect_client(client)
             return
 
+        self._connect_from_args()
         # The server can stay put, but the selected launcher must still own this step.
         result = self._run('Checking launcher…', self.remote.request, 'jobs.steps', {'jobid': jobid})
         self.check_slurm_step(result['steps'], host, pid)

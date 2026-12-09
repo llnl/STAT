@@ -35,20 +35,28 @@ REMOTE_SOURCE_NODE_TIMEOUT = 5
 auto_detect_rm = attach_helper.auto_detect_rm
 
 
-def detect_flux_or_slurm():
-    """Use the available scheduler client, probing Flux only when both are installed."""
-    has_slurm = shutil.which("squeue")
-    if not shutil.which("flux"):
-        return "slurm" if has_slurm else None
-    if not has_slurm:
-        return "flux"
+def scheduler_info():
+    """Report available schedulers and probe Flux only when both are installed."""
+    available = [name for name, command in (("slurm", "squeue"), ("flux", "flux"))
+                 if shutil.which(command)]
+    scheduler = next(iter(available), "unknown")
 
-    try:
-        probe = subprocess.run(["flux", "uptime"], stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=2)
-    except (OSError, subprocess.TimeoutExpired):
-        return "slurm"
-    return "flux" if probe.returncode == 0 else "slurm"
+    if len(available) == 2:
+        try:
+            subprocess.run(["flux", "uptime"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=2, check=True)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        else:
+            scheduler = "flux"
+
+    return {"job_schedulers": available, "scheduler": scheduler}
+
+
+def detect_flux_or_slurm():
+    """Return the preferred scheduler for native and server callers."""
+    scheduler = scheduler_info()["scheduler"]
+    return None if scheduler == "unknown" else scheduler
 
 
 def select_scheduler(scheduler="auto", launchers=None):
@@ -126,24 +134,43 @@ def jobid_to_hostname_pid(rm, jobid, remoteshell):
 
     rm = rm.lower()
     if rm == 'slurm':
-        from remote.stat_server_slurm import SlurmJobDiscovery
-
-        def run_command(command, host=None):
-            argv = (["bash", "-c", command] if host is None or is_local_host(host) else
-                    remote_shell_argv(host, command, executable=remoteshell))
-            return subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  universal_newlines=True, check=False, timeout=30)
-
-        try:
-            resolved = SlurmJobDiscovery(run_command).resolve(jobid)
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError("Slurm launcher lookup timed out after %s seconds" % exc.timeout) from exc
-        except OSError as exc:
-            raise RuntimeError(str(exc)) from exc
+        resolved = resolve_slurm_job(jobid, remoteshell)
         if not resolved['pids']:
             return None, None, []
         return resolved['remote_host'], resolved['launcher_exe'], resolved['pids']
     return attach_helper.jobid_to_hostname_pid(rm, jobid, remoteshell)
+
+
+def resolve_slurm_job(jobid, remoteshell="ssh", step_id=None, placement=False):
+    """Return verified launchers and an optional alternate host for the native server."""
+    from remote.stat_server_slurm import SlurmJobDiscovery
+
+    def run_command(command, host=None):
+        argv = (["bash", "-c", command] if host is None or is_local_host(host) else
+                remote_shell_argv(host, command, executable=remoteshell))
+        return subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True, check=False, timeout=30)
+
+    try:
+        resolved = SlurmJobDiscovery(run_command).resolve(jobid, step_id)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Slurm launcher lookup timed out after %s seconds" % exc.timeout) from exc
+    except OSError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+    # Only suggest a fallback when the launcher is outside the allocation.
+    nodes = resolved['nodelist']
+    if placement and nodes and nodes != resolved['remote_host']:
+        try:
+            result = subprocess.run(['scontrol', 'show', 'hostnames', nodes],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    universal_newlines=True, timeout=10, check=True)
+            hosts = result.stdout.split()
+            if hosts and resolved['remote_host'] not in hosts:
+                resolved['fallback_host'] = hosts[0]
+        except (OSError, subprocess.SubprocessError) as exc:
+            resolved['fallback_error'] = 'Could not expand Slurm node list %s: %s' % (nodes, exc)
+    return resolved
 
 
 def slurm_step_command(step, remoteshell="ssh"):

@@ -143,7 +143,8 @@ def list_slurm_steps(jobid=None, user=None):
     """Query one allocation or list running application steps owned by the user."""
 
     def run_command(command):
-        return subprocess.run(['sh', '-c', command], capture_output=True, text=True, timeout=10)
+        return subprocess.run(['sh', '-c', command], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True, timeout=10)
 
     try:
         discovery = SlurmJobDiscovery(run_command)

@@ -1,6 +1,14 @@
-"""Source version recorded at configure time; importing it does not initialize STAT."""
+"""Build metadata recorded at configure time; importing it does not initialize STAT."""
 
+INSTALLATION_ARCHITECTURE = "@host_cpu@"
 STAT_VERSION = "@PACKAGE_VERSION@"
 GIT_COMMIT = "@STAT_BUILD_COMMIT@"
 GIT_DIRTY = {"true": True, "false": False, "unknown": "unknown"}["@STAT_BUILD_DIRTY@"]
 VERSION_SUFFIX = "@STAT_BUILD_SUFFIX@"
+
+SUPPORTED_BACKENDS = ["dyninst"]
+if @STAT_BUILD_PYSTACK@:
+    SUPPORTED_BACKENDS.append("pystack")
+if @STAT_BUILD_GDB@:
+    SUPPORTED_BACKENDS.append("gdb")
+CUDA_QUICK = @STAT_BUILD_GDB@

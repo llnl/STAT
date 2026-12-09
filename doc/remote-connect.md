@@ -34,6 +34,27 @@ Verify noninteractive access from the desktop with `ssh -o BatchMode=yes my-clus
 SSH uses port 22 by default. For a one-off port override, `--ssh-option=-p --ssh-option=2222` passes `ssh -p 2222` to the desktop SSH client.
 In the examples, `--remote-prefix` points to the STAT installation on the host that runs the server.
 
+### Handling Login and Compute Nodes with Different CPU Architectures
+
+When you use `stat-cl --attach-job JOBID` for a Slurm job or select a step in the remote GUI, STAT automatically tries
+to start the STAT server process on the launcher host. If that host is outside the allocation and cannot start STAT,
+STAT tries the first allocated compute node. You can override that choice with `--remote-server-host COMPUTE_NODE`.
+
+When you attach directly by PID, the server defaults to the login host. If the login and compute nodes have different CPU
+architectures (e.g., an x86_64 login host and AArch64 compute nodes) and STAT was built for the compute nodes, specify an
+allocated compute node that the login host can reach over SSH. If the launcher is on `compute-arm-01`, pass the option
+alongside `--remote-login` on your desktop:
+
+```bash
+stat-cl --remote-login user@login-host --remote-server-host compute-arm-01 \
+  --remote-prefix /opt/stat compute-arm-01:12345
+
+stat-gui --remote-login user@login-host --remote-server-host compute-arm-01 \
+  --remote-prefix /opt/stat -a compute-arm-01:12345
+```
+
+`--remote-server-host` selects where the STAT server process runs. The `HOST:PID` argument identifies the launcher to attach to.
+
 ### SSH authentication from the login node to compute nodes
 
 Remote Connect uses SSH from your desktop to the login node.
@@ -108,15 +129,16 @@ Once STAT GUI is installed, you can start STAT GUI and connect to cluster as:
 stat-gui --remote-login user@login-host --remote-prefix /path/to/stat/install/prefix/dir
 ```
 
-This command connects to the cluster head node (`login-host`) over SSH and starts the STAT server from the
-STAT installation directory specified by `--remote-prefix` on the cluster.
+Login-node discovery requires `python3` version 3.6 or newer on the SSH session’s `PATH`. The Attach dialog uses this
+interpreter to run the discovery part of the STAT server from the shared installation at `--remote-prefix`. It uses the same connection to list jobs and read step details as you browse.
+Selecting **Attach** starts the native STAT server process for sampling.
 
 If you open the standalone GUI without an SSH login, **Attach** prompts you to restart it with the command above.
 
-With `--remote-login`, the **Attach** dialog lists running jobs for Flux and Slurm. If only one of `flux` or `squeue` is on
-the server's `PATH`, STAT uses that scheduler. To choose explicitly, start the GUI with `--scheduler flux` or `--scheduler slurm`.
-
-If you know the launcher PID, you can attach directly from the GUI on the launcher's host with `-a JOB_LAUNCHER_PID`.
+With `--remote-login`, the **Attach** dialog lists running jobs for Flux and Slurm. STAT checks the login environment and the
+scheduler paths recorded when STAT was built. If neither scheduler is available, **Resource Manager** stays on **Auto**. You can still
+attach on the launcher's host with `-a JOB_LAUNCHER_PID`. To choose a scheduler explicitly, use `--scheduler flux` or
+`--scheduler slurm`.
 
 For Slurm, **Running Jobs** lists each running application step by step ID, name, and node list. **Job Steps** shows
 the selected step's job ID, name, nodes, task count, and launcher command. You can also look up a job or step by ID.
@@ -131,7 +153,9 @@ Collapse and reopen the section to include messages that arrived later.
 
 Use **Refresh Jobs** to find newly started jobs and **Refresh Process List** to look up the selected job again.
 
-Browsing requires a working STAT installation on the login host or the host supplied with `--remote-server-host`.
+When you click **Attach**, STAT uses the selected step to locate its launcher.
+For clusters with different CPU architectures, see
+[Handling Login and Compute Nodes with Different CPU Architectures](#handling-login-and-compute-nodes-with-different-cpu-architectures).
 
 You can also start with a known target:
 
@@ -177,7 +201,10 @@ If you omit `--scheduler`, STAT uses the available scheduler client. When both a
 `--scheduler slurm` or `--scheduler flux`.
 
 With Slurm, `stat-cl --list-jobs` includes a `steps` array for each job. Each running application step shows its ID, name,
-and launcher address when Slurm provides one. To sample a specific step, pass its `HOST:PID` as the attach target.
+and launcher address when Slurm provides one. To sample a specific step by PID, use its launcher address as `HOST:PID`
+with `stat-cl` or `-a HOST:PID` with `stat-gui`. For the difference between job-ID and PID attachment, see
+[Handling Login and Compute Nodes with Different CPU Architectures](#handling-login-and-compute-nodes-with-different-cpu-architectures).
+
 `"launcher": null` means Slurm reported a running step without a usable launcher address. If the job has no running application
 steps, its array is empty. If Slurm cannot provide step details, the job is still listed with `"steps": null`.
 
@@ -197,19 +224,25 @@ If several instances contain the same ID, use the returned allocation/applicatio
 
 ### Check your connection
 
-Run the status command from the client machine. Replace the login and installation prefix with your cluster settings.
+Use `stat-cl --status` to inspect the SSH host and read the metadata from a shared STAT installation. It works before
+you have a running job. The SSH host needs Python and read access to the installation prefix.
 
 ```bash
-stat-cl --remote-prefix /path/to/stat/install/dir --remote-login user@cluster --status
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat --status
 ```
 
 The output should look like:
 
 ```json
 {
+  "architecture_compatible": false,
+  "cuda_quick": false,
   "git_commit": "1a9df8d2ae86dcb119c3175b9a37cfb0bfcf9fab",
-  "git_dirty": true,
-  "hostname": "cluster-0629",
+  "git_dirty": false,
+  "host_architecture": "aarch64",
+  "hostname": "login-host",
+  "installation_architecture": "x86_64",
+  "job_schedulers": ["slurm"],
   "stat_version": "4.3.0",
   "scheduler": "slurm",
   "supported_backends": [
@@ -220,9 +253,13 @@ The output should look like:
 }
 ```
 
-The command reports the server's hostname, user, supported backends and build version. `git_commit` records the source revision
-and `git_dirty` indicates tracked changes at configure time. Git fields are `"unknown"` when source metadata is unavailable.
-The `scheduler` field reports `flux` or `slurm`. It reports `"unknown"` when neither scheduler is detected.
+The scheduler fields describe what the queried host sees. `supported_backends` and `cuda_quick` describe the installed
+build. `installation_architecture` is the CPU recorded at configure time. When `readelf` is available, STAT also checks
+whether the installed `STATD` matches the host. The command reads metadata
+without loading native STAT libraries, so it can show an architecture mismatch even when no compute node is reachable.
+Use `--remote-server-host` to query a specific compute node through the login host.
+
+With `--flux-allocation`, status starts the server inside the allocation and reports its live capabilities.
 
 Commands print JSON results on standard output and diagnostics on standard error. An error response contains `ok: false` and
 an `error` object; the command exits with a nonzero status.
@@ -343,12 +380,12 @@ stat-cl --remote-login user@login-host \
   --attach-job JOBID --scheduler slurm --traces 2 --sample-individual --output-dir ./job-samples
 ```
 
-Replace `JOBID` with your job ID. STAT resolves the launcher through its resource-manager helper; you do not need to supply
-rank PIDs or call discovery commands first.
+Replace `JOBID` with a running job ID. If the job is still starting, retry after its application step is running.
+For help with startup, SSH, and sampling errors, see
+[Slurm Job Attachment](src/stat_troubleshoot.md#slurm-job-attachment) in the Troubleshooting Guide.
 
-By default, `--attach-job` uses the scheduler it detects on the server. If only `squeue` or only `flux` is on the server's
-`PATH`, STAT uses Slurm or Flux, respectively. If both are available, STAT runs `flux uptime` and selects Flux on success
-or Slurm otherwise. To use Slurm directly, pass `--scheduler slurm`.
+STAT detects the scheduler from the commands available over SSH. If both `squeue` and `flux` are available, automatic
+selection uses Flux when `flux uptime` succeeds and Slurm otherwise. To select Slurm directly, use `--scheduler slurm`.
 
 The CLI accepts `auto`, `slurm`, and `flux` for `--scheduler`. If neither `squeue` nor `flux` is available,
 Remote Connect can still resolve a job ID in auto mode when exactly one supported launcher (`srun`, `jsrun`, or `aprun`)
@@ -424,35 +461,6 @@ A separate STAT sampling run captured four ranks across two Flux nodes.
   "detach": {"state": "detached"}
 }
 ```
-
-## Connect through a login node to a compute node
-
-Use `--remote-server-host` when you need to reach a compute node through a login node. This is useful when the login node
-serves as a jump host or when the login and compute nodes have different architectures. For example, if the login node is
-x86_64 and the compute nodes are AArch64, build STAT for the compute nodes. The resulting STAT binaries and libraries
-cannot run on the x86_64 login node.
-
-Choose an AArch64 compute node in your job allocation where STAT can reach the job launcher. Use the first compute node if your
-launcher runs there. From the login node, verify that you can SSH to the selected compute node without a prompt. Then run
-the command below from your laptop or desktop, replacing the hosts, installation path, and job ID with your own values.
-
-```bash
-stat-cl --remote-login user@login-host \
-  --remote-server-host compute-arm-01 \
-  --remote-prefix /path/to/arm-stat-install \
-  --attach-job JOBID --scheduler slurm --traces 2
-```
-
-The client connects to `user@login-host` first. From there it uses SSH to start `stat-gui-server` on `compute-arm-01`.
-Specify the installation path as it appears on that compute node.
-
-The CLI uses the login host unless you specify `--remote-server-host`. The desktop GUI can choose a host for a
-Slurm attachment. It tries the launcher host first, then tries the first allocated node if the launcher is
-outside the allocation and server startup there fails. To browse jobs when STAT cannot run on the login host,
-supply `--remote-server-host` with a compatible host that can query Slurm.
-
-For help with startup, SSH, and sampling errors, see
-[Slurm Job Attachment](src/stat_troubleshoot.md#slurm-job-attachment) in the Troubleshooting Guide.
 
 ## Capture logs for a remote sample
 
