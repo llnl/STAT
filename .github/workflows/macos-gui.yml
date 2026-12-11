@@ -67,10 +67,16 @@ jobs:
         # Run the second install even when the Pixi install or smoke test fails.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
-          brew install python pygobject3 gtk+3 graphviz
+          if [[ "$RUNNER_ARCH" == X64 ]]; then
+            bash tests/ci-image/install-macos-intel-gui-deps.sh
+            homebrew_python="$(brew --prefix python@3.14)/bin/python3.14"
+          else
+            brew install python pygobject3 gtk+3 graphviz
+            homebrew_python="$(brew --prefix)/bin/python3"
+          fi
 
           # Inherit Homebrew’s GTK bindings from its Python installation.
-          "$(brew --prefix)/bin/python3" -m venv --system-site-packages "$RUNNER_TEMP/stat-gui-venv"
+          "$homebrew_python" -m venv --system-site-packages "$RUNNER_TEMP/stat-gui-venv"
           source "$RUNNER_TEMP/stat-gui-venv/bin/activate"
           python -m pip install ./scripts/gui
 
