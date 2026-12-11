@@ -26,8 +26,8 @@ if [ "$#" -ne 3 ]; then
   exit 2
 fi
 
-source_dir=$1
-prefix=$2
+source_dir=$(realpath "$1")
+prefix=$(realpath "$2")
 results=$3
 
 if [ -z "${STAT_TEST_REMOTE_LOGIN:-}" ]; then
@@ -50,6 +50,16 @@ for mode in detach shutdown eof; do
   python3 "$source_dir/tests/integration/12-remote-connect-lifecycle/remote_connect_lifecycle.py" \
     --workload "$results/mpi_ringtopo" --cleanup "$mode" --output-dir "$results/$mode"
 done
+
+# exercise normal window close and unexpected GUI client loss through the same SSH service.
+(
+  source "$source_dir/tests/ci-image/stat-env.sh"
+  export PYTHONPATH="$prefix/lib/python3.11/site-packages:$PYTHONPATH"
+  export GSETTINGS_SCHEMA_DIR="$PIXI_PREFIX/share/glib-2.0/schemas"
+  mkdir "$results/gui-shutdown"
+  cd "$results/gui-shutdown"
+  xvfb-run -a "$PIXI_PREFIX/bin/python" "$source_dir/tests/ci-image/smoke-gui-shutdown.py" --remote "$prefix/bin/stat-gui"
+)
 
 # Step 3: Let the Remote Connect CLI launch and sample the two-rank ring.
 python3 "$source_dir/tests/ci-image/smoke-remote-create.py" "$prefix" "$results"

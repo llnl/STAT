@@ -739,6 +739,8 @@ def show_error_dialog(text, parent=None, exception=None, get_ssh_output=None):
     if parent == None:
         global window
         parent = window
+    if getattr(window, 'shutdown_requested', False):
+        return
     error_dialog = gtk.Dialog('Error', parent)
     label = gtk.Label(text)
     label.set_line_wrap(True)
