@@ -30,3 +30,8 @@ echo "PASS: serial snapshot contains myfun and mysleep"
 # STAT writes numbered samples followed by the final merged graph; print the last one.
 dot_files=(stat_results/*/*.2D.dot)
 "$prefix/bin/stat-dot-tree" --charset ascii "${dot_files[-1]}"
+
+# Exercise the same serial attach through the native GUI on a headless runner.
+source "$source_dir/tests/ci-image/stat-env.sh"
+export GSETTINGS_SCHEMA_DIR="$PIXI_PREFIX/share/glib-2.0/schemas"
+xvfb-run -a "$PIXI_PREFIX/bin/python" "$source_dir/tests/ci-image/smoke-gui-shutdown.py" "$prefix/bin/stat-gui"

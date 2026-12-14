@@ -48,6 +48,8 @@ import STATview
 from STATview import STATDotWindow, stat_wait_dialog, show_error_dialog, search_paths, STAT_LOGO, run_gtk_main_loop
 
 import sys
+import signal
+from contextlib import ExitStack
 import os
 import ctypes
 
@@ -133,6 +135,7 @@ except:
     xdot_dot_parser = xdot
     xdot_dot_lexer = xdot
 
+add_unix_signal = None
 has_gtk = False
 import_error = ''
 try:
@@ -155,6 +158,7 @@ if has_gtk == False:
     try:
         import gi
         gi.require_version('Gtk', '3.0')
+        from gi.repository import GLib as glib
         from gi.repository import Gtk as gtk
         from gi.repository import Gdk as gdk
         from gi.repository import GObject as gobject
@@ -170,6 +174,14 @@ if has_gtk == False:
         gtk_wrap_new_from_widget = gtk.RadioButton.new_from_widget
     except Exception as e2:
         raise Exception('%s\n%s\nThere was a problem loading the gtk module.\n' % (repr(import_error), repr(e2)))
+
+
+if not has_gtk:
+    # prefer GLibUnix.signal_add and fall back to GLib.unix_signal_add on older bindings.
+    try:
+        from gi.repository.GLibUnix import signal_add as add_unix_signal
+    except (ImportError, AttributeError, ValueError, RuntimeError, OSError):
+        add_unix_signal = getattr(glib, 'unix_signal_add', None)
 
 
 class RunningJobPicker:
@@ -332,6 +344,8 @@ class STATGUI(RunningJobPicker, STATDotWindow):
                 pass
         remote_requested = getattr(args, 'remote_login', None) or not HAVE_NATIVE_STAT
         self.STAT = STAT_FrontEnd() if not remote_requested else None
+        self.shutdown_requested = False
+        self.shutting_down = False
         if args is not None and args.scheduler is None:
             args.scheduler = 'auto'
         self.remote_args = args
@@ -602,6 +616,16 @@ host[1-10,12,15-20];otherhost[30]
 """
         self.search_types.append(('hosts', self.search_hosts, help_text))
 
+        # start Remote Connect immediately because the server owns the attachment.
+        # native startup waits until STATGUI_main installs signal handlers before opening a modal dialog.
+        if remote_requested:
+            self._start_initial_work(args)
+        else:
+            gobject.idle_add(self._start_initial_work, args)
+
+    def _start_initial_work(self, args):
+        if self.shutdown_requested:
+            return
         if args is not None:
             if args.attach is not None:
                 self.options['PID'] = int(args.attach.split(':')[-1])
@@ -616,7 +640,7 @@ host[1-10,12,15-20];otherhost[30]
             elif args.create is not None:
                 stat_wait_dialog.show_wait_dialog_and_run(self.launch_application_cb, (None, None, args.create), self.attach_task_list)
                 return
-        if not remote_requested or args.remote_login:
+        if HAVE_NATIVE_STAT or args.remote_login:
             self.on_attach(None)
 
     def search_hosts(self, text, match_case_check_box):
@@ -2155,8 +2179,59 @@ host[1-10,12,15-20];otherhost[30]
         self.attached = False
         self.set_action_sensitivity('detached')
 
+    def _run_native_main_loop(self):
+        """Run GTK with signal handlers for the native session."""
+        if add_unix_signal is None or not callable(getattr(glib, 'main_depth', None)):
+            gtk.main()
+            return
+
+        def on_unix_signal():
+            if not self.shutdown_requested:
+                self.shutdown_requested = True
+                self._finish_signal_shutdown()
+                # retry while a nested attach or sample callback unwinds.
+                if not self.shutting_down:
+                    timer = gobject.timeout_add(100, self._finish_signal_shutdown)
+                    cleanup.callback(gobject.source_remove, timer)
+            return True
+
+        with ExitStack() as cleanup:
+            try:
+                for sig in (signal.SIGINT, signal.SIGTERM):
+                    previous = signal.getsignal(sig)
+                    source = add_unix_signal(glib.PRIORITY_DEFAULT, sig, on_unix_signal)
+                    if not source:
+                        raise RuntimeError('GLib could not register signal %s' % sig)
+                    if previous is not None:
+                        cleanup.callback(signal.signal, sig, previous)
+                    cleanup.callback(gobject.source_remove, source)
+            except Exception as exc:
+                # undo a partial registration before continuing with normal window-close handling.
+                cleanup.close()
+                sys.stderr.write(
+                    'STAT could not set up automatic detach on Ctrl+C or SIGTERM (%s). '
+                    'To detach from the application, select Detach or close the GUI window.\n' % exc
+                )
+            gtk.main()
+
+    def _finish_signal_shutdown(self):
+        """Close the native GUI after SIGINT or SIGTERM."""
+        if self.shutdown_requested and not self.shutting_down:
+            stat_wait_dialog.cancelled = True
+            list_windows = getattr(gtk, 'window_list_toplevels', None) or gtk.Window.list_toplevels
+            # close each modal dialog so its waiting callback can return before detach.
+            for dialog in list_windows():
+                if isinstance(dialog, gtk.Dialog) and dialog.get_modal():
+                    dialog.destroy()
+            if glib.main_depth() == 1:
+                self.destroy()
+        return True
+
     def on_destroy(self, action):
         """Callback to quit."""
+        if self.shutting_down:
+            return
+        self.shutting_down = True
         if self.STAT is not None:
             if self.attached:
                 ret = self.STAT.detachApplication(True)
@@ -3275,10 +3350,11 @@ host[1-10,12,15-20];otherhost[30]
 
 
 def STATGUI_main(args):
-    """The STATGUI main."""
+    """Run the native or Remote Connect GUI."""
     args.remote_login = (args.remote_login or '').strip() or None
     args.remote_prefix = (args.remote_prefix or '').strip() or None
-    if args.remote_login or args.remote_prefix or not HAVE_NATIVE_STAT:
+    remote_requested = args.remote_login or args.remote_prefix or not HAVE_NATIVE_STAT
+    if remote_requested:
         from remote.stat_client_gui import RemoteGUI, validate_remote_arguments
 
         validate_remote_arguments(args)
@@ -3318,8 +3394,11 @@ def STATGUI_main(args):
         window = STATGUI(args)
     STATview.window = window
     window.connect('destroy', window.on_destroy)
-    #gtk.gdk.threads_init()
-    gtk.main()
+    # the Remote Connect server owns the attachment and cleans up when the connection closes.
+    if remote_requested:
+        gtk.main()
+    else:
+        window._run_native_main_loop()
 
 if __name__ == '__main__':
     sys.stderr.write('WARNING: STATGUI.py should not be directly invoked. This has been replaced by STATmain.py and the "view" subcommand.\n')
