@@ -33,6 +33,12 @@ def main(prefix, results):
     status = json.loads(subprocess.check_output(cli + ["--status"], timeout=30))
     assert status["architecture_compatible"] is True, status
 
+    # Loopback SSH and the local CLI inspect the same installation on the same host.
+    if os.environ["STAT_TEST_REMOTE_LOGIN"].endswith("@127.0.0.1"):
+        local = json.loads(subprocess.check_output([cli[0], "--status"], timeout=30))
+        assert status["ptrace"] == local["ptrace"], (status, local)
+        assert status["ptrace"]["scope"] == int(Path("/proc/sys/kernel/yama/ptrace_scope").read_text()), status
+
     # Give the ranks time to enter the ring before collecting one snapshot.
     sampling = ["--output-dir", str(graph_dir), "--sleep", "2", "--traces", "1", "--with-line"]
     with (run_dir / "stdout.json").open("w") as stdout:

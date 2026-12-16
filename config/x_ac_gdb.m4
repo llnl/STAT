@@ -18,4 +18,21 @@ AC_DEFUN([X_AC_GDB], [
   )
   AC_PATH_PROG(gdbcmd,$withgdb,[gdb],/,/usr/local/bin:/usr/bin:/bin/usr/local/bin)
 
+  STAT_TRUSTED_DEBUGGERS=
+  AC_ARG_WITH([trusted-debuggers],
+    [AS_HELP_STRING([--with-trusted-debuggers=PATHS],
+      [additional absolute debugger executable paths for CAP_SYS_PTRACE, separated by commas])],
+    [AS_IF([test "x$withval" != xno], [
+      AM_COND_IF([ENABLE_GDB], [],
+        [AC_MSG_ERROR([--with-trusted-debuggers requires --enable-gdb or --with-gdb=PATH])])
+      # Compute-node executables need not exist on the build host.
+      AS_CASE([$withval],
+        [/*], [],
+        [AC_MSG_ERROR([--with-trusted-debuggers requires absolute paths])])
+      AS_CASE([$withval],
+        [*,|*,[[!/]]*|*[[!a-zA-Z0-9_./,+-]]*],
+        [AC_MSG_ERROR([expected comma-separated absolute debugger paths without spaces])])
+      STAT_TRUSTED_DEBUGGERS=$withval
+    ])])
+  AC_SUBST([STAT_TRUSTED_DEBUGGERS])
 ])

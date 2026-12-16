@@ -18,6 +18,17 @@ The container profile runs both variants directly in Docker and, with `--enroot`
 The serial variant starts Enroot locally, sharing the target PID namespace with STAT. Slurm's `SRUN_OPTIONS` apply to the
 launch and wrapper variants. Serial attachment does not use `srun` or its Pyxis options.
 
+## Restricted ptrace attachment
+
+On a Linux system with `ptrace_scope=1`, the optional `04:ptrace` variant reuses the serial workload
+and its graph checks. The test requires an administrator-configured `STATD` with `cap_sys_ptrace=ep` and the
+`getcap` utility. Run it as an ordinary non-root user without `CAP_SYS_PTRACE`, as the CI job does.
+The test leaves the installation and system policy unchanged.
+
+```bash
+bash tests/integration/run-tests.sh --config tests/integration/config-local-cluster.sh --stat 04:ptrace
+```
+
 ## Checks
 
 The launch and wrapper variants default to two ranks. Serial always has one. Every snapshot must contain the connected application

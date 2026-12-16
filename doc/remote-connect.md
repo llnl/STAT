@@ -263,6 +263,12 @@ The output should look like:
   "hostname": "login-host",
   "installation_architecture": "x86_64",
   "job_schedulers": ["slurm"],
+  "ptrace": {
+    "scope": 0,
+    "trusted_debuggers": {"pystack": ["/opt/pystack/bin/pystack"]},
+    "launchmon": {"path": "/opt/launchmon/bin/launchmon", "cap_sys_ptrace": false},
+    "statd": {"path": "/opt/stat/bin/STATD", "cap_sys_ptrace": false}
+  },
   "stat_version": "4.3.0",
   "scheduler": "slurm",
   "supported_backends": [
@@ -277,7 +283,17 @@ The scheduler fields describe what the queried host sees. `supported_backends` a
 build. `installation_architecture` is the CPU recorded at configure time. When `readelf` is available, STAT also checks
 whether the installed `STATD` matches the host. The command reads metadata
 without loading native STAT libraries, so it can show an architecture mismatch even when no compute node is reachable.
-Use `--remote-server-host` to query a specific compute node through the login host.
+
+The `ptrace` section describes the host named by `hostname`. To check the compute node where your application runs, run
+`stat-cl --status` directly on that node. With Remote Connect, use the `--remote-server-host` option to run the STAT server
+on the compute node through the login host.
+
+```bash
+stat-cl --remote-login user@login-host --remote-prefix /opt/stat --remote-server-host compute-node --status
+```
+
+The command checks one host without attaching to the job. See the [stat-cl guide](src/stat_description.md#attaching-to-applications-with-restricted-ptrace-permissions)
+for more about the tracing policy and file capabilities.
 
 With `--flux-allocation`, status starts the server inside the allocation and reports its live capabilities.
 

@@ -7,6 +7,10 @@ We recommend using hyphenated long options such as `--sample-individual`. Earlie
 still work and will be deprecated in a future release. If you use an older spelling, stat-cl prints one informational
 message on stderr with the first older spelling you used and its replacement. All short flags remain supported.
 
+--status
+:   Reports the STAT installation, available backends, scheduler and tracing permissions on the current host.
+    With `--remote-login`, it reports the selected remote host instead. No running job is required.
+
 -a, --auto-topo (also `--autotopo`)
 :   Let STAT create the communication tree automatically. If you specify more than one topology option, STAT uses the last one.
 

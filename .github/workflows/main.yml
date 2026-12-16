@@ -38,12 +38,31 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
-      - name: Set up Docker Buildx
+      - name: Cleanup packages for docker image on hosted runners
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+
+      - name: Set up Docker with the containerd image store
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": {
+                "containerd-snapshotter": true
+              }
+            }
+
+      - name: Use Docker's integrated build driver
         uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
 
       - name: Set up shared Docker arguments and record host information
         run: |
-          mkdir -p "$RUNNER_TEMP/stat-ci"
+          # The runner owns the shared parent so both host and container can create test directories.
+          mkdir -p "$RUNNER_TEMP/stat-ci/integration"
+          chmod 1777 "$RUNNER_TEMP/stat-ci/integration"
 
           # Set up common docker arguments.
           docker_args=(
@@ -83,6 +102,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: JOBS=4
           target: pixi
+          outputs: type=cacheonly
           cache-from: type=gha,scope=dyninst-${{ matrix.arch }}
 
       - name: 1.2 Build Dyninst
@@ -93,6 +113,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: JOBS=4
           target: dyninst
+          outputs: type=cacheonly
           cache-from: type=gha,scope=dyninst-${{ matrix.arch }}
           # Save the expensive foundation even if later builds or tests fail.
           cache-to: type=gha,scope=dyninst-${{ matrix.arch }},mode=max,ignore-error=true
@@ -105,6 +126,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: JOBS=4
           target: libraries
+          outputs: type=cacheonly
           cache-from: |
             type=gha,scope=libraries-${{ matrix.arch }}
             type=gha,scope=dyninst-${{ matrix.arch }}
@@ -118,7 +140,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: JOBS=4
           target: runtime
-          load: true
+          outputs: type=image
           tags: stat-ci:deps
           # Re-import external cache: earlier cache-only builds may leave layers remote.
           cache-from: |
@@ -264,6 +286,26 @@ jobs:
             timeout --kill-after=10s 1200 bash /workspace/tests/integration/run-tests.sh --enroot "${integration_tests[@]}" 15 16:thread-both \
             2>&1 | tee "$RUNNER_TEMP/stat-ci/integration-enroot.log"
 
+      - name: 3.8 Test STAT with ptrace_scope=1
+        id: ptrace
+        if: ${{ !cancelled() && steps.build-stat.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/stat-ci/integration/ptrace"
+          chmod a+w "$RUNNER_TEMP/stat-ci/integration/ptrace"
+          previous=$(sysctl -n kernel.yama.ptrace_scope)
+          trap 'sudo sysctl -w kernel.yama.ptrace_scope="$previous"' EXIT
+          sudo sysctl -w kernel.yama.ptrace_scope=1
+
+          docker run --rm \
+            --platform "${{ matrix.platform }}" \
+            "${docker_args[@]}" --user 0:0 \
+            -v "$PWD:/workspace:ro" \
+            -v "$RUNNER_TEMP/stat-ci/stat-install:/install:ro" \
+            -v "$RUNNER_TEMP/stat-ci/integration/ptrace:/results/integration" \
+            stat-ci:deps \
+            timeout --kill-after=10s 480 bash /workspace/tests/ci-image/smoke-ptrace.sh \
+            2>&1 | tee "$RUNNER_TEMP/stat-ci/ptrace.log"
+
       - name: Summarize validation results
         if: ${{ !cancelled() && steps.build-stat.outcome == 'success' }}
         env:
@@ -281,6 +323,7 @@ jobs:
           | Integration Remote Connect | ${{ steps.integration-ssh.outcome }} |
           | Integration Docker | ${{ steps.integration-docker.outcome }} |
           | Integration Enroot | ${{ steps.integration-enroot.outcome }} |
+          | Ptrace Scope 1 Docker | ${{ steps.ptrace.outcome }} |
           RESULTS
           echo "$RESULT: validation" | tee -a "$RUNNER_TEMP/stat-ci/test-summary.log" "$GITHUB_STEP_SUMMARY"
           test "$RESULT" = PASS

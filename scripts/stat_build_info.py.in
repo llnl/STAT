@@ -1,5 +1,6 @@
 """Build metadata recorded at configure time; importing it does not initialize STAT."""
 
+LAUNCHMON_ENGINE = "@LAUNCHMONBIN@"
 INSTALLATION_ARCHITECTURE = "@host_cpu@"
 STAT_VERSION = "@PACKAGE_VERSION@"
 GIT_COMMIT = "@STAT_BUILD_COMMIT@"
@@ -12,3 +13,16 @@ if @STAT_BUILD_PYSTACK@:
 if @STAT_BUILD_GDB@:
     SUPPORTED_BACKENDS.append("gdb")
 CUDA_QUICK = @STAT_BUILD_GDB@
+
+# Only these installation paths can receive STATD's tracing capability.
+def _absolute_paths(*paths):
+    # Autoconf can prepend an extra slash to an absolute path on Linux.
+    return list(dict.fromkeys("/" + path.lstrip("/") for path in paths if path.startswith("/")))
+
+
+TRUSTED_DEBUGGERS = {}
+if @STAT_BUILD_GDB@:
+    TRUSTED_DEBUGGERS["gdb"] = _absolute_paths("@gdbcmd@", *"@STAT_TRUSTED_DEBUGGERS@".split(","))
+if @STAT_BUILD_PYSTACK@:
+    TRUSTED_DEBUGGERS["pystack"] = _absolute_paths("@pystackcmd@")
+DEBUGGER_PYTHONPATH = "@PYTHONPATH@"

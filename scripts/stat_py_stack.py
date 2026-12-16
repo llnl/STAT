@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import stat_pystack_process_tree as process_tree
 import stat_pystack_parser as stack_parser
+from stat_debugger import start_debugger
 from stat_pystack_runtime_discovery import discover_targets
 
 # Regex for determining whether an executable basename is a conventional Python interpreter name.
@@ -563,16 +564,20 @@ def _run_pystack_remote(pid, include_native_threads=False, native_mode=None, exh
     started = time.monotonic()
 
     try:
-        proc = subprocess.run(
+        with start_debugger(
+            "pystack",
             _build_pystack_command(pid, include_native_threads, native_mode, exhaustive),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
-            check=False,
             start_new_session=True,
-            timeout=timeout,
-        )
+        ) as proc:
+            try:
+                stdout, stderr = proc.communicate(timeout=timeout)
+            except BaseException:
+                proc.kill()
+                raise
     except subprocess.TimeoutExpired:
         _log_pystack_sample(pid, mode, started, "timeout")
         raise RuntimeError(
@@ -582,10 +587,10 @@ def _run_pystack_remote(pid, include_native_threads=False, native_mode=None, exh
     _log_pystack_sample(pid, mode, started, "ok" if proc.returncode == 0 else "exit-%s" % proc.returncode)
 
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()
+        detail = (stderr or stdout).strip()
         raise RuntimeError(_format_pystack_error(pid, detail))
 
-    return proc.stdout
+    return stdout
 
 
 def _sample_pystack_traces(pid, include_threads, native_mode, exhaustive=None):

@@ -13,9 +13,62 @@ import subprocess
 import sys
 
 from stat_build_info import (
+    LAUNCHMON_ENGINE, TRUSTED_DEBUGGERS,
     CUDA_QUICK, GIT_COMMIT, GIT_DIRTY, INSTALLATION_ARCHITECTURE, STAT_VERSION, SUPPORTED_BACKENDS,
 )
 from remote import stat_server_helpers as attach_helper
+
+
+def _tracing_binary(path):
+    """Report the file grant, leaving it unknown if getcap cannot inspect the executable."""
+    info = {"path": path, "cap_sys_ptrace": None}
+    if not os.path.isfile(path):
+        return info
+
+    try:
+        result = subprocess.run(
+            ["getcap", path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=2,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return info
+
+    # getcap can report errors on stderr with a successful exit status.
+    if not result.stderr:
+        grants = result.stdout[len(path):].split()
+        info["cap_sys_ptrace"] = any(
+            "cap_sys_ptrace" in names.split(",") and "e" in flags and "p" in flags
+            for names, _, flags in (grant.partition("=") for grant in grants)
+        )
+    return info
+
+
+def ptrace_status():
+    """Inspect this host only. File capabilities alone cannot guarantee a successful attach."""
+    try:
+        with open("/proc/sys/kernel/yama/ptrace_scope") as policy:
+            scope = int(policy.read())
+    except (OSError, ValueError):
+        scope = None
+
+    engine = os.environ.get("STAT_LMON_LAUNCHMON_ENGINE_PATH")
+    if not engine and os.environ.get("LMON_PREFIX"):
+        engine = os.path.join(os.environ["LMON_PREFIX"], "bin", "launchmon")
+
+    return {
+        "scope": scope,
+        "trusted_debuggers": TRUSTED_DEBUGGERS,
+        "launchmon": _tracing_binary(engine or LAUNCHMON_ENGINE),
+        "statd": _tracing_binary(_statd_path()),
+    }
+
+
+def _statd_path():
+    return os.path.join(os.environ.get("exec_prefix", sys.exec_prefix), "bin", "STATD")
 
 
 def installation_architecture():
@@ -26,7 +79,7 @@ def installation_architecture():
         "architecture_compatible": None,
     }
 
-    statd = os.path.join(os.environ.get("exec_prefix", sys.exec_prefix), "bin", "STATD")
+    statd = _statd_path()
     try:
         proc = subprocess.run(
             ["readelf", "-h", "/proc/self/exe", statd],
@@ -105,7 +158,7 @@ class DiscoveryController:
         info = attach_helper.scheduler_info()
         info.update(hostname=socket.gethostname(), user=pwd.getpwuid(os.geteuid()).pw_name,
                     stat_version=STAT_VERSION, git_commit=GIT_COMMIT, git_dirty=GIT_DIRTY,
-                    supported_backends=list(backends), cuda_quick=cuda_quick)
+                    supported_backends=list(backends), cuda_quick=cuda_quick, ptrace=ptrace_status())
         return info
 
     def jobs_list(self, params):

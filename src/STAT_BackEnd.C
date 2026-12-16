@@ -1365,12 +1365,14 @@ StatError_t STAT_BackEnd::attach()
         PyObject *attachFunc, *newFunc, *pArgs, *pValue;
 
         newFunctionName = "new_gdb_instance";
-        newFunc = PyObject_GetAttrString(gdbModule_, newFunctionName.c_str());
+        // Validate the shared debugger path before attaching to any local rank.
+        newFunc = PyObject_CallMethod(gdbModule_, "prepare_gdb", NULL);
         if (!newFunc || !PyCallable_Check(newFunc))
         {
             if (PyErr_Occurred())
                 PyErr_Print();
-            printMsg(STAT_ATTACH_ERROR, __FILE__, __LINE__, "Failed to load function %s from python GDB module\n", newFunctionName.c_str());
+            Py_XDECREF(newFunc);
+            printMsg(STAT_ATTACH_ERROR, __FILE__, __LINE__, "Failed to prepare GDB for attachment\n");
             return STAT_ATTACH_ERROR;
         }
 
@@ -1380,6 +1382,8 @@ StatError_t STAT_BackEnd::attach()
         {
             if (PyErr_Occurred())
                 PyErr_Print();
+            Py_XDECREF(attachFunc);
+            Py_DECREF(newFunc);
             printMsg(STAT_ATTACH_ERROR, __FILE__, __LINE__, "Failed to load function %s from python GDB module\n", attachFunctionName.c_str());
             return STAT_ATTACH_ERROR;
         }

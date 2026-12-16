@@ -4,7 +4,7 @@ dist_bin_SCRIPTS = run_one_sec stat-dot-tree
 bin_SCRIPTS = STAT stat-cl stat-script stat-core-merger attach-helper
 
 python_PYTHON = STATmain.py stat_merge_base.py STATmerge.py core_file_merger.py bg_core_backtrace.py attach_helper.py STAThelper.py
-python_PYTHON += stat_build_info.py
+python_PYTHON += stat_build_info.py stat_debugger.py
 python_PYTHON += stat_py_stack.py stat_pystack_parser.py stat_pystack_process_tree.py stat_pystack_runtime_discovery.py
 
 if ENABLE_GDB
@@ -17,12 +17,12 @@ remotedir = $(pythondir)/remote
 remote_PYTHON = remote/__init__.py remote/stat_server_helpers.py remote/stat_server_slurm.py
 remote_PYTHON += remote/stat_server_flux.py remote/stat_ssh.py
 remote_PYTHON += remote/stat_client_cli.py remote/stat_client_connection.py remote/stat_client_slurm.py
-remote_PYTHON += remote/stat_cl_entry.py remote/stat_cl_options.py
+remote_PYTHON += remote/stat_cl_entry.py remote/stat_cl_options.py remote/stat_server_control.py
 
 if ENABLE_GUI
 bin_SCRIPTS += stat-gui-server
 remote_PYTHON += remote/stat_client_gui.py remote/stat_connection_dialog.py
-remote_PYTHON += remote/stat_server_session.py remote/stat_server_control.py remote/stat_server.py
+remote_PYTHON += remote/stat_server_session.py remote/stat_server.py
 python_PYTHON += STATGUI.py STATview.py
 
 if ENABLE_PYTHON2
