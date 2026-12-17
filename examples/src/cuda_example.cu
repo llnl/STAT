@@ -182,12 +182,12 @@ const int blocksize = 16;
         free(0);
     }
 #endif
+	cudaMemcpy( a, ad, csize, cudaMemcpyDeviceToHost );
     printf("sleeping\n");
     for (int ii=0;ii<99999999;ii++)
     for (int jj=0;jj<99999999;jj++)
-    	hello<<<dimGrid, dimBlock>>>(ad, bd);
-	cudaMemcpy( a, ad, csize, cudaMemcpyDeviceToHost );
-    add<<<N/THREADS_PER_BLOCK, THREADS_PER_BLOCK>>>(da, db, ad, bd);
+        add<<<N/THREADS_PER_BLOCK, THREADS_PER_BLOCK>>>(da, db, ad, bd);
+    hello<<<dimGrid, dimBlock>>>(ad, bd);
     add2<<<N/THREADS_PER_BLOCK, THREADS_PER_BLOCK>>>(dc, dd, ad, bd);
     printf("sleeping done\n");
 	cudaMemcpy( a, ad, csize, cudaMemcpyDeviceToHost );

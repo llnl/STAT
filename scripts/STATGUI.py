@@ -1551,15 +1551,42 @@ host[1-10,12,15-20];otherhost[30]
         self.pack_combo_box(hbox, 'Resource Manager', label_text='Resource Manager')
 
         # The job picker inserts its Running Jobs row above the manual Job ID search.
+        rm_hbox = gtk.HBox()
         rm_box = gtk.VBox()
+        rm_hbox.pack_start(gtk.VSeparator(), False, False, 20)
         rm_box.pack_start(hbox, False, False, 0)
-        self.rm_expander.add(rm_box)
+        rm_hbox.add(rm_box)
+        self.rm_expander.add(rm_hbox)
         vbox.pack_start(self.rm_expander, False, False, 0)
 
         self.hn_expander = gtk.Expander(label="Search for job by hostname")
+
+        hn_hbox = gtk.HBox()
+        hn_vbox = gtk.VBox()
         hbox = gtk.HBox()
         self.rh_entry = self.pack_entry_and_button(self.options['Remote Host'], self.on_update_remote_host, process_frame, attach_dialog, "Search Remote Host", hbox)
-        self.hn_expander.add(hbox)
+        hn_vbox.add(hbox)
+        hbox = gtk.HBox()
+        self.pack_combo_box(hbox, 'Remote Host Shell', label_text='Remote Host Shell')
+        hbox.set_sensitive(not remote)
+        hn_vbox.pack_start(hbox, False, False, 0)
+
+
+        self.pack_check_button(hn_vbox, 'Filter Full Command Line', False, False, 5)
+        hbox = gtk.HBox()
+        hbox.pack_start(gtk.Label('Filter Process List'), False, False, 5)
+        self.filter_entry = self.pack_entry_and_button(self.options['Job Launcher'], self.on_update_process_listing, process_frame, attach_dialog, "Filter", hbox, True, True, 0)
+        hn_vbox.pack_start(hbox, False, False, 0)
+
+        hbox = gtk.HBox()
+        button = gtk.Button("Refresh Process List")
+        button.connect("clicked", lambda w: self.on_update_process_listing(w, process_frame, attach_dialog, self.filter_entry))
+        hbox.pack_start(button, True, True, 10)
+        hn_vbox.pack_start(hbox, False, False, 0)
+
+        hn_hbox.pack_start(gtk.VSeparator(), False, False, 20)
+        hn_hbox.add(hn_vbox)
+        self.hn_expander.add(hn_hbox)
 
         # open hostname search by default when local job discovery is unavailable.
         self.hn_expander.set_expanded(not remote and not self.picker_scheduler)
@@ -1589,27 +1616,9 @@ host[1-10,12,15-20];otherhost[30]
             self.rm_expander.connect_after("activate", switch_search)
             self.hn_expander.connect_after("activate", switch_search)
 
-        hbox = gtk.HBox()
-        self.pack_combo_box(hbox, 'Remote Host Shell', label_text='Remote Host Shell')
-        hbox.set_sensitive(not remote)
-        vbox.pack_start(hbox, False, False, 0)
-
         # Give the shared results pane a visible boundary below both search modes.
         vbox.pack_start(gtk.HSeparator(), False, False, 6)
         vbox.pack_start(process_frame, True, True, 0)
-        self.pack_check_button(vbox, 'Filter Full Command Line', False, False, 5)
-        hbox = gtk.HBox()
-        hbox.pack_start(gtk.Label('Filter Process List'), False, False, 5)
-        self.filter_entry = self.pack_entry_and_button(self.options['Job Launcher'], self.on_update_process_listing, process_frame, attach_dialog, "Filter", hbox, True, True, 0)
-        vbox.pack_start(hbox, False, False, 0)
-
-        hbox = gtk.HBox()
-        button = gtk.Button("Refresh Process List")
-        button.connect("clicked", lambda w: self.on_update_process_listing(w, process_frame, attach_dialog, self.filter_entry))
-        hbox.pack_start(button, True, True, 10)
-        vbox.pack_start(hbox, False, False, 0)
-        vbox.pack_start(gtk.HSeparator(), False, False, 10)
-
         hbox = gtk.HBox()
         button = gtk.Button(stock=gtk.STOCK_CANCEL)
         button.connect("clicked", lambda w: self.on_cancel_attach(w, attach_dialog))
