@@ -517,7 +517,6 @@ class RemoteGUI:
 
         if scheduler == 'slurm':
             dialog.set_sensitive(False)
-            frame.set_label('Job Steps')
 
             try:
                 steps = self._list_slurm_steps(jobid.partition('.')[0])
@@ -555,7 +554,6 @@ class RemoteGUI:
 
             self.options['Remote Host'] = host
             self.rh_entry.set_text(host)
-            frame.set_label('Current Process List (%s)' % host)
 
             box = gtk.VBox()
             group = None
@@ -619,7 +617,7 @@ class RemoteGUI:
         self.options['PID'] = None
         self.options['Remote Host'] = ''
         self.rh_entry.set_text('')
-        frame.set_label('Selected Flux Job' if self.options['Resource Manager'] == 'Flux' else 'Current Process List')
+        frame.set_label(self.job_frame_label())
         self.attach_button.set_sensitive(False)
         if frame.get_child():
             frame.remove(frame.get_child())

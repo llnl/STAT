@@ -3517,16 +3517,27 @@ entered as a regular expression"""
         label.set_text('%s: %s' % (option, self.options[option]))
         dialog.destroy()
 
-    def pack_entry_and_button(self, entry_text, function, frame, dialog, button_text, box, fill=False, center=False, pad=0):
+    def pack_entry_and_button(self, entry_text, function, frame, dialog, button_text, box, fill=False, center=False, pad=0, require_text=False):
         """Generates a text entry and activation button."""
         hbox = gtk.HBox()
         entry = gtk.Entry()
         entry.set_max_length(1024)
         entry.set_text(entry_text)
-        entry.connect("activate", lambda w: function(*(w, frame, dialog, entry)))
         hbox.pack_start(entry, True, True, 0)
         button = gtk.Button(button_text)
-        button.connect("clicked", lambda w: function(*(w, frame, dialog, entry)))
+        if require_text:
+            def update_button(entry):
+                button.set_sensitive(bool(entry.get_text().strip()))
+
+            entry.connect("changed", update_button)
+            update_button(entry)
+
+        def activate(widget):
+            if button.get_sensitive():
+                function(widget, frame, dialog, entry)
+
+        entry.connect("activate", activate)
+        button.connect("clicked", activate)
         hbox.pack_start(button, False, False, 0)
         box.pack_start(hbox, fill, center, pad)
         return entry
