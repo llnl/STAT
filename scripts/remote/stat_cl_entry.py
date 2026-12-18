@@ -53,7 +53,17 @@ def run(argv, native_binary=None, direct=False):
         return 0
 
     if args.command == "status":
-        parser.error("--status requires --remote-login")
+        if not native_binary:
+            parser.error("--status requires a native STAT installation or --remote-login")
+        if args.flux_allocation:
+            parser.error("--flux-allocation with --status requires --remote-login")
+
+        from remote.stat_client_cli import print_json
+        from remote.stat_server_control import DiscoveryController
+
+        print_json(DiscoveryController().health())
+        return 0
+
     if not native_binary:
         parser.error("local sampling requires a native STAT installation on PATH; use --remote-login for Remote Connect")
 

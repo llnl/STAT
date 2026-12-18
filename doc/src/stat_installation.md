@@ -29,6 +29,21 @@ make install
 Note that STAT hardcodes the paths to its daemon and filter shared object, assuming that they are in $prefix/bin and $prefix/lib respectively, thus testing should be done in the install prefix after running ` make install ` and the installation directory should not be moved.  The path to these components can, however, be overridden with the ` --daemon ` and ` --filter ` arguments.  Further, the STAT\_PREFIX environment variable can be defined to override the hardcoded paths in STAT.
 STAT will also, by default, add rpaths to dependent libraries.  This behavior can be disabled by specifying ` --with-rpath=no `.  However, when doing so, you must be sure to set LD\_LIBRARY\_PATH to point to the directories containing the dependent libraries.
 
-STAT can also be configured to use GDB as a backend instead of Dyninst. To specify the path to gdb, use the ` --with-gdb ` flag. If GPU kernal traces are desired, the path should point to a working cuda-gdb, roc-gdb, or gdb-oneapi executable. Note that STAT currently still requires Dyninst as a dependence even when using the GDB backend.
+STAT can use GDB as an alternative to Dyninst for stack sampling. Use `--with-gdb` to specify the path to the debugger.
+To collect GPU kernel traces, point it to a working `cuda-gdb`, `rocgdb`, or `gdb-oneapi` executable. STAT still requires
+Dyninst when using the GDB backend.
+
+When an administrator grants `CAP_SYS_PTRACE` to `STATD`, the daemon can pass that permission to the GDB and PyStack
+executables configured with absolute paths. If users also need to switch debuggers at attach time, the administrator
+can include additional GDB-compatible executables in the same build. For example, these options keep GDB as the default
+and allow users to select CUDA-GDB or ROCgdb.
+
+```bash
+./configure --enable-gdb --with-gdb=/usr/bin/gdb \
+    --with-trusted-debuggers=/usr/local/cuda/bin/cuda-gdb,/opt/rocm/bin/rocgdb
+```
+
+The list contains comma-separated absolute paths on the compute nodes. The executables need only be present on the
+nodes where they will run.
 
 Dyninst 12 removed the local\_var.h header file that STAT uses to gather python traces. If this feature is needed, you will either need to use Dyninst version 11 or lower, or copy the local\_var.h file from [https://raw.githubusercontent.com/dyninst/dyninst/5c7e0ee327399cfae50d77f977ff6655c2ca3ae4/stackwalk/h/local\_var.h](<https://raw.githubusercontent.com/dyninst/dyninst/5c7e0ee327399cfae50d77f977ff6655c2ca3ae4/stackwalk/h/local_var.h>) to your Dyninst 12+ installation's include directory

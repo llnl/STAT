@@ -33,6 +33,8 @@ import logging
 import time
 from datetime import datetime
 
+from stat_debugger import start_debugger
+
 def init_logging(input_loglevel, input_logfile):
     """Initialize the logging module"""
 
@@ -92,7 +94,11 @@ class GdbDriver(object):
         """Launch the gdb process"""
         logging.debug('launching "%s %s"' %(self.gdb_command, repr(self.gdb_args)))
         try:
-            self.subprocess = subprocess.Popen([self.gdb_command] + self.gdb_args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+            self.subprocess = start_debugger(
+                'gdb', [self.gdb_command] + self.gdb_args,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, universal_newlines=True,
+            )
         except Exception as e:
             logging.error('Failed to launch "%s %s": %s' %(self.gdb_command, repr(self.gdb_args), repr(e)))
             return False

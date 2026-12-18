@@ -30,6 +30,8 @@ import os
 import logging
 import pwd
 
+from stat_debugger import debugger_path
+
 try:
     from gdb import GdbDriver
     from cuda_gdb import CudaGdbDriver
@@ -39,7 +41,18 @@ except Exception as e:
     print(e)
 gdb_instances = {}
 
-def new_gdb_instance(pid, gdb_type='gdb'):
+def prepare_gdb():
+    """Validate the debugger once and return a launcher for all local ranks."""
+    # Validate the path here because CudaGdbDriver runs cuda-gdb --version before launch() is called.
+    command = debugger_path('gdb', os.environ.get('STAT_GDB') or 'gdb')
+    if 'cuda-gdb' in command:
+        driver = CudaGdbDriver
+    elif 'rocgdb' in command:
+        driver = RocGdbDriver
+    elif 'gdb-oneapi' in command:
+        driver = OneAPIGdbDriver
+    else:
+        driver = GdbDriver
 
     # if TMPDIR is not set, you may get this error and fail to see GPU devices:
     #    The CUDA driver could not allocate operating system resources for attaching to the application.
@@ -51,22 +64,15 @@ def new_gdb_instance(pid, gdb_type='gdb'):
     if "TMPDIR" not in os.environ:
         os.environ["TMPDIR"]="/var/tmp"
 
-    # prefer the debugger path passed by STAT, which may be outside PATH.
-    command = os.environ.get('STAT_GDB') or 'gdb'
-    if 'cuda-gdb' in command:
-        gdb = CudaGdbDriver(pid, 'error', 'stderr')
-    elif 'rocgdb' in command:
-        gdb = RocGdbDriver(pid, 'error', 'stderr')
-    elif 'gdb-oneapi' in command:
-        gdb = OneAPIGdbDriver(pid, 'error', 'stderr')
-    else:
-        gdb = GdbDriver(pid, 'error', 'stderr')
+    def new_gdb_instance(pid):
+        gdb = driver(pid, 'error', 'stderr')
         gdb.gdb_command = command
+        if gdb.launch() is False:
+            return -1
+        gdb_instances[pid] = gdb
+        return pid
 
-    if gdb.launch() is False:
-        return -1
-    gdb_instances[pid] = gdb
-    return pid
+    return new_gdb_instance
 
 def attach(pid):
     gdb_instances[pid].attach()
@@ -116,6 +122,7 @@ def get_all_device_traces(pid, retries=5, retry_frequency=1000, cuda_quick=0):
 
 if __name__ == "__main__":
     pids = sys.argv[1:]
+    new_gdb_instance = prepare_gdb()
     for pid in pids:
         pid = int(pid)
         handle = new_gdb_instance(pid)

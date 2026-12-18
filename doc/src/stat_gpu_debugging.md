@@ -43,9 +43,14 @@ $ stat-cl --remote-login user@login-host --remote-prefix /opt/stat --status
   ...
 ```
 
-In this case, STAT installation is already configured through `--with-gdb` at build time and selecting the GDB backend
-will use that debugger by default. You can override that with `--gdb-path`. This CLI option is also used when we want
-to replace GDB with CUDA-GDB.
+By default, STAT uses the debugger selected with `--with-gdb` at build time. To switch to CUDA-GDB for one
+attachment, you can use `--gdb-path` or the GUI's **Modify GDB Path** setting.
+
+If `ptrace_scope=1` prevents STAT from attaching to a running job, a cluster administrator can
+[configure tracing permissions](stat_description.md#configuring-tracing-permissions) so `STATD` can pass `CAP_SYS_PTRACE`
+to the debugger. When `STATD` passes the capability, the CUDA-GDB path must match an entry in `ptrace.trusted_debuggers.gdb`
+from `stat-cl --status`. If the installation lists only GDB, an administrator can include CUDA-GDB with
+`--with-trusted-debuggers=/usr/local/cuda/bin/cuda-gdb` when building STAT.
 
 ## Native stat-cl
 
