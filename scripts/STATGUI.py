@@ -187,6 +187,10 @@ if not has_gtk:
 class RunningJobPicker:
     """Shared Attach-dialog controls for browsing, editing and refreshing scheduler jobs."""
 
+    def job_frame_label(self):
+        return {'Slurm': 'Selected Slurm Step', 'Flux': 'Selected Flux Job'}.get(
+            self.picker_scheduler, 'Selected Job')
+
     def setup_job_picker(self, box, frame, dialog):
         """Build the Running Jobs row and connect it to the scheduler and Job ID fields."""
         self.running_jobs = gtk.ComboBoxText()
@@ -228,10 +232,11 @@ class RunningJobPicker:
             if self.picker_scheduler:
                 self.refresh_jobs(frame, dialog)
             else:
-                # other local resource managers use the existing process search.
                 self.clear_launcher(frame)
-                frame.set_label('Current Process List')
-                self.on_update_process_listing(None, frame, dialog, self.filter_entry)
+                if self.rm_expander.get_expanded():
+                    frame.set_label(self.job_frame_label())
+                else:
+                    self.on_update_process_listing(None, frame, dialog, self.filter_entry)
 
         self.jobid_entry.connect('changed', edit_job)
         self.running_jobs_changed = self.running_jobs.connect('changed', select_job)
@@ -256,7 +261,7 @@ class RunningJobPicker:
         previous = self.running_jobs.get_active_id() or self.jobid_entry.get_text().strip()
 
         self.clear_launcher(frame)
-        frame.set_label('Selected Flux Job' if scheduler == 'Flux' else 'Current Process List')
+        frame.set_label(self.job_frame_label())
         self.running_jobs.remove_all()
         self.flux_rows = {}
 
@@ -1057,7 +1062,8 @@ host[1-10,12,15-20];otherhost[30]
         """Replace the previous target display with the current list of parallel launchers."""
         if frame.get_label() == 'Selected Flux Job':
             self.clear_launcher(frame)
-        frame.set_label('Job Steps' if self.local_slurm_jobid else 'Current Process List')
+        job_search = self.local_slurm_jobid or self.options['Job ID']
+        frame.set_label(self.job_frame_label() if job_search else 'Current Process List')
         vbox = gtk.VBox()
         self._on_update_process_listing2(attach_dialog, listing_filter, vbox, True)
         child = frame.get_child()
@@ -1092,9 +1098,12 @@ host[1-10,12,15-20];otherhost[30]
             return
         if scheduler == 'Slurm':
             self.clear_launcher(frame)
-            frame.set_label('Job Steps')
+            frame.set_label(self.job_frame_label())
             self.local_slurm_jobid = entry.get_text().strip().partition('.')[0]
             self.options['Job ID'] = ''
+            if not self.local_slurm_jobid:
+                self.show_job_status(frame, 'Enter a Slurm job ID or step ID.')
+                return
             if inline:
                 # Update the status in the results pane before starting the Slurm lookup.
                 self.show_job_status(frame, 'Looking up job steps…')
@@ -1546,7 +1555,9 @@ host[1-10,12,15-20];otherhost[30]
 
         self.rm_expander = gtk.Expander(label="Search for job by Resource Manager job ID")
         hbox = gtk.HBox()
-        self.jobid_entry = self.pack_entry_and_button(self.options['Job ID'], self.on_update_job_id, process_frame, attach_dialog, "Search for Job", hbox, True, True, 0)
+        self.jobid_entry = self.pack_entry_and_button(
+            self.options['Job ID'], self.on_update_job_id, process_frame, attach_dialog, "Search for Job",
+            hbox, True, True, require_text=True)
         hbox.pack_start(gtk.VSeparator(), False, False, 5)
         self.pack_combo_box(hbox, 'Resource Manager', label_text='Resource Manager')
 
@@ -1607,9 +1618,11 @@ host[1-10,12,15-20];otherhost[30]
                     if self.jobid_entry.get_text().strip():
                         self.on_update_job_id(expander, process_frame, attach_dialog, self.jobid_entry,
                                               inline=True)
+                    elif self.picker_scheduler:
+                        self.refresh_jobs(process_frame, attach_dialog)
                     else:
                         self.clear_launcher(process_frame)
-                        process_frame.set_label('Current Process List')
+                        process_frame.set_label(self.job_frame_label())
                 else:
                     self.on_update_remote_host(expander, process_frame, attach_dialog, self.rh_entry)
 

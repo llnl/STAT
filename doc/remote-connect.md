@@ -160,7 +160,7 @@ scheduler paths recorded when STAT was built. If neither scheduler is available,
 attach on the launcher's host with `-a JOB_LAUNCHER_PID`. To choose a scheduler explicitly, use `--scheduler flux` or
 `--scheduler slurm`.
 
-For Slurm, **Running Jobs** lists each running application step by step ID, name, and node list. **Job Steps** shows
+For Slurm, **Running Jobs** lists each running application step by step ID, name, and node list. **Selected Slurm Step** shows
 the selected step's job ID, name, nodes, task count, and launcher command. You can also look up a job or step by ID.
 Step discovery requires `scontrol --json show step` on the cluster.
 
