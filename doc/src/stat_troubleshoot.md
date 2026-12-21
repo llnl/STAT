@@ -58,6 +58,7 @@ This error results from trying to open a STAT \>3.0 output with a STAT 2.X GUI.
 
 In some CUDA environments, you may need to run your application with the CUDA\_VISIBLE\_DEVICES environment variable set appropriately, otherwise cuda-gdb will hang on attach when there is already an existing cuda-gdb session on the same node. Refer to the "Simultaneous Sessions Support" section of  [http://docs.nvidia.com/cuda/cuda-gdb/index.html](<http://docs.nvidia.com/cuda/cuda-gdb/index.html>).
 
+(slurm-job-attachment)=
 ## Slurm Job Attachment
 
 When attaching to a Slurm job with the Remote Connect CLI or STAT GUI, the job may still be queued, or Slurm may

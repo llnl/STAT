@@ -6,15 +6,15 @@ samples, and detach.
 
 ## Install on the cluster and on your desktop
 
-- **Cluster** — [Build and install STAT](../INSTALL) on the host that will run `stat-gui-server`. Keep the default
-  GUI-enabled build, which installs the server and its Python bindings. The server runs without a display.
+- **Cluster** — [Build and install STAT](src/stat_dependencies.md#installation) on the host that will run `stat-gui-server`.
+  Keep the default GUI-enabled build, which installs the server and its Python bindings. The server runs without a display.
   Make the installation available on the compute nodes where STAT launches its daemons (shared filesustem).
   Dyninst is the default sampling backend. Use `--backend gdb` for CPU GDB sampling on a GDB-enabled server.
   For GPU stacks, see [GPU debugging with CUDA-GDB](src/stat_gpu_debugging.md).
   In the remote GUI, select GDB and use **Attach → Advanced → GDB Path** to override the server default for this attach.
 
 - **Desktop GUI** — Install the standalone `stat-gui` package and its graphics dependencies using the
-  [desktop GUI installation guide](../scripts/gui/README.md). The desktop GUI can run without native STAT libraries.
+  desktop GUI installation guide in `scripts/gui/README.md`. The desktop GUI can run without native STAT libraries.
 
 - **Desktop CLI** — The same standalone package installs `stat-cl`. The command runs with Python and OpenSSH
   and can connect without native STAT libraries or a graphical display on the desktop.
@@ -340,7 +340,7 @@ waits before attaching. With `--create`, STAT launches the application and lets 
 The CLI allows five stack-walk retries at 100-microsecond intervals by default. Use `--retries` and `--retry-freq` to
 adjust them. Graph edges retain contributing ranks unless `--count-rep` selects a count and one representative.
 
-The [stat-cl options](src/stat_options.md) also describe topology, placement, and diagnostic settings.
+The [stat-cl options](src/stat_description.md#stat-cl-options) also describe topology, placement, and diagnostic settings.
 With Remote Connect, `--nodes-file`, `--daemon`, and `--filter` take paths as seen by the STAT server.
 
 ### Sample a serial process
@@ -406,6 +406,7 @@ Both snapshots from this run contained all four MPI ranks.
 Look in `./mpi-samples` on your client. This run saved `00_attach-demo.00XX.2D.dot`, `01_attach-demo.00XX.2D.dot`,
 and the merged graph `02_attach-demo.00XX.3D.dot`.
 
+(sample-a-slurm-job)=
 ### Sample a Slurm job
 
 For a running Slurm job, provide its job ID from a server with access to Slurm:

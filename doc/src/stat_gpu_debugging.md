@@ -47,7 +47,7 @@ By default, STAT uses the debugger selected with `--with-gdb` at build time. To 
 attachment, you can use `--gdb-path` or the GUI's **Modify GDB Path** setting.
 
 If `ptrace_scope=1` prevents STAT from attaching to a running job, a cluster administrator can
-[configure tracing permissions](stat_description.md#configuring-tracing-permissions) so `STATD` can pass `CAP_SYS_PTRACE`
+{ref}`configure tracing permissions <configuring-tracing-permissions>` so `STATD` can pass `CAP_SYS_PTRACE`
 to the debugger. When `STATD` passes the capability, the CUDA-GDB path must match an entry in `ptrace.trusted_debuggers.gdb`
 from `stat-cl --status`. If the installation lists only GDB, an administrator can include CUDA-GDB with
 `--with-trusted-debuggers=/usr/local/cuda/bin/cuda-gdb` when building STAT.

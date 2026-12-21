@@ -2,6 +2,11 @@ name: STAT User Guide
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'doc/**'
+      - '.github/workflows/docs.yml'
   push:
     branches: [develop]
     paths:
@@ -12,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: github-pages
+  group: ${{ github.event_name == 'pull_request' && format('user-guide-pr-{0}', github.event.pull_request.number) || 'github-pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,12 +33,22 @@ jobs:
           mkdir -p doc/_build/site
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/doc/_build/site:/output" stat-user-guide
 
+      - name: Upload HTML and PDF for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: stat-user-guide
+          path: doc/_build/site/
+          if-no-files-found: error
+
       - name: Upload the site
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
         with:
           path: doc/_build/site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     permissions:

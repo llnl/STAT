@@ -4,7 +4,7 @@
 [![STAT macOS GUI CI](https://github.com/LLNL/STAT/actions/workflows/macos-gui.yml/badge.svg?branch=develop)](https://github.com/LLNL/STAT/actions/workflows/macos-gui.yml?query=branch%3Adevelop)
 [![User Guide](https://github.com/LLNL/STAT/actions/workflows/docs.yml/badge.svg?branch=develop)](https://github.com/LLNL/STAT/actions/workflows/docs.yml?query=branch%3Adevelop)
 
-[Read the STAT User Guide](https://software.llnl.gov/STAT/)
+Read the STAT User Guide ([HTML](https://software.llnl.gov/STAT/) or [PDF](https://software.llnl.gov/STAT/stat_userguide.pdf)).
 
 
 ### OVERVIEW

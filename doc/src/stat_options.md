@@ -1,7 +1,9 @@
+(stat-cl-options)=
 # stat-cl Options
 
 Local and Remote Connect sampling use the same flags and defaults. Use `--remote-login USER@HOST` for Remote Connect. See the
-[Remote Connect guide](../remote-connect.md) for job discovery, downloading graphs, and diagnostic output.
+[Remote Connect guide](remote-connect.md) for job discovery,
+downloading graphs, and diagnostic output.
 
 We recommend using hyphenated long options such as `--sample-individual`. Earlier spellings such as `--sampleindividual`
 still work and will be deprecated in a future release. If you use an older spelling, stat-cl prints one informational
