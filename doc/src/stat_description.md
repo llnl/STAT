@@ -12,6 +12,7 @@ STAT (the Stack Trace Analysis Tool) is a highly scalable, lightweight tool that
 :heading-offset: 1
 ```
 
+(attaching-to-applications-with-restricted-ptrace-permissions)=
 ## Attaching to Applications with Restricted ptrace Permissions
 
 On some Linux clusters, debuggers such as GDB and STAT cannot attach to an already running process, even when
@@ -47,6 +48,7 @@ the debugger or processes that explicitly authorize it. With a value of `0`, the
 you can use STAT without any further changes. Your cluster support team can advise which debugging options are available.
 See [Configuring Tracing Permissions](#configuring-tracing-permissions) for the `cap_sys_ptrace` settings.
 
+(configuring-tracing-permissions)=
 ### Configuring Tracing Permissions
 
 When you attach to a running parallel job like MPI, the LaunchMON engine attaches to `mpirun` or `srun` on the launcher

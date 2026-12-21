@@ -14,7 +14,8 @@ From a workstation, the same command can use Remote Connect to attach and downlo
 stat-cl --remote-login user@login-host --remote-prefix /opt/stat --attach-job JOBID --traces 2
 ```
 
-See [Using STAT Remote Connect](../remote-connect.md) for server setup and sampling options.
+See [Using STAT Remote Connect](remote-connect.md) for server setup and sampling
+options.
 
 If the job has multiple Slurm steps, run `stat-cl --list-jobs` and find the job's `steps` array. Choose the step you
 want to sample and use its `launcher` address (`HOST:PID`) in place of `--attach-job JOBID`. Add `--remote-login` and
@@ -30,7 +31,8 @@ stat-cl --attach-job APPLICATION_JOB_ID --flux-allocation ALLOCATION_ID
 If you are already inside the Flux instance and Flux is the only scheduler on your PATH,
 use `stat-cl --attach-job APPLICATION_JOB_ID`.
 Local `--attach-job` and `--list-jobs` support Slurm and Flux. For LSF or ALPS, use the launcher PID to attach locally.
-The [Remote Connect guide](../remote-connect.md#sample-a-slurm-job) describes the automatic job-ID fallback for those schedulers.
+The [Remote Connect guide](remote-connect.md#sample-a-slurm-job)
+describes the automatic job-ID fallback for those schedulers.
 
 The `--job-id` option adds a label to the output directory name.
 

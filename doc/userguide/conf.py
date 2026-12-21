@@ -17,6 +17,7 @@ include_patterns = [
     "stat_changelog.md",
     "stat_dependencies.md",
     "stat_description.md",
+    "remote-connect.md",
     "ray-support.md",
     "statview_description.md",
     "statgui_description.md",

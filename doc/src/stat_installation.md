@@ -1,3 +1,4 @@
+(installation)=
 # Installation
 
 STAT and its dependencies can also be built via the Spack package management tool, available at [https://github.com/spack/spack](<https://github.com/spack/spack>). Running ` spack install stat ` should build STAT and all of its dependencies, including those require for the STAT GUI. Note that three Spack variants exist. The first is ` +gui ` to enable the building of the stat-view dot file viewer and the stat-gui GUI. The second is ` +examples `, to enable building example MPI code that STAT can be tested against. This is disabled by default to avoid requiring an MPI library, but enabling it will trigger a build of MPI. The third is ` +dysect ` to enable building of the DySectAPI. The fourth is ` +fgfs ` to build with FastGlobalFileStatus and target binary broadcast support. FGFS is crucial to scalability, particularly when debugging applications that load several large dynamic libraries.
